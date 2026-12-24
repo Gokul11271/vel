@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
-import 'package:mobile_scanner/mobile_scanner.dart';
 import '../../../app/app_theme.dart';
+import '../../../core/platform/ar_platform.dart';
 import '../../../models/navigation_graph.dart';
 import '../../../models/qr_payload.dart';
 import '../../../navigation_core/graph_validator.dart';
 import '../../../services/repositories/building_repository.dart';
+import '../../../services/repositories/firebase_building_repository.dart';
 
 class QrScannerScreen extends StatefulWidget {
   final String? buildingId;
@@ -25,34 +26,13 @@ class QrScannerScreen extends StatefulWidget {
 }
 
 class _QrScannerScreenState extends State<QrScannerScreen> {
-  final MobileScannerController _controller = MobileScannerController(
-    autoStart: true,
-    cameraResolution: const Size(1920, 1080),
-    detectionSpeed: DetectionSpeed.normal,
-    facing: CameraFacing.back,
-  );
   bool _isProcessing = false;
   String? _statusMessage;
   String? _errorMessage;
   final GraphValidator _graphValidator = GraphValidator();
 
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _handleBarcode(BarcodeCapture capture) {
-    if (_isProcessing) return;
-    final List<Barcode> barcodes = capture.barcodes;
-    for (final barcode in barcodes) {
-      if (barcode.rawValue != null) {
-        _isProcessing = true; // Synchronous lock to eliminate camera frame blinking
-        _controller.stop();
-        _validateAndReturn(barcode.rawValue!);
-        break;
-      }
-    }
+  void _handleCode(String code) {
+    if (!_isProcessing) _validateAndReturn(code);
   }
 
   Future<void> _validateAndReturn(String rawContent) async {
@@ -71,7 +51,6 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
           _statusMessage = null;
           _errorMessage = 'Invalid QR code format. Enter code like B001/F001 or full PATHLUME_V1 string.';
         });
-        _controller.start();
       }
       return;
     }
@@ -83,7 +62,6 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
           _statusMessage = null;
           _errorMessage = 'QR belongs to a different building (${payload.buildingId}).';
         });
-        _controller.start();
       }
       return;
     }
@@ -95,7 +73,6 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
           _statusMessage = null;
           _errorMessage = 'QR belongs to a different floor (${payload.floorId}).';
         });
-        _controller.start();
       }
       return;
     }
@@ -116,7 +93,6 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
             _statusMessage = null;
             _errorMessage = 'Floor route not found in cloud.';
           });
-          _controller.start();
         }
         return;
       }
@@ -130,7 +106,18 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
             _statusMessage = null;
             _errorMessage = 'QR and route data do not match.';
           });
-          _controller.start();
+        }
+        return;
+      }
+
+      // The map starts at the newest poster, which may hang somewhere else.
+      if (!FirebaseBuildingRepository.matchesQr(floor, payload)) {
+        if (mounted) {
+          setState(() {
+            _isProcessing = false;
+            _statusMessage = null;
+            _errorMessage = 'This QR code is out of date. The floor was mapped again: scan the newest QR code.';
+          });
         }
         return;
       }
@@ -154,7 +141,6 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
             _statusMessage = null;
             _errorMessage = 'Downloaded route data is invalid: ${valResult.errors.join("; ")}';
           });
-          _controller.start();
         }
         return;
       }
@@ -166,7 +152,6 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
             _statusMessage = null;
             _errorMessage = 'No destinations registered for this floor.';
           });
-          _controller.start();
         }
         return;
       }
@@ -180,10 +165,7 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
       await Future.delayed(const Duration(milliseconds: 50));
 
       if (mounted) {
-        await _controller.stop();
-        if (mounted) {
-          Navigator.of(context).pop(payload);
-        }
+        Navigator.of(context).pop(payload);
       }
     } catch (e) {
       if (mounted) {
@@ -192,7 +174,6 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
           _statusMessage = null;
           _errorMessage = 'Unable to connect to PATHLUME cloud.';
         });
-        _controller.start();
       }
     }
   }
@@ -318,10 +299,7 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
       ),
       body: Stack(
         children: [
-          MobileScanner(
-            controller: _controller,
-            onDetect: _handleBarcode,
-          ),
+          ARPlatform.instance.buildQrCamera(active: !_isProcessing, onCode: _handleCode),
 
           SafeArea(
             child: Padding(

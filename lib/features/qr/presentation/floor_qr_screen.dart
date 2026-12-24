@@ -8,15 +8,20 @@ class FloorQrScreen extends StatelessWidget {
   final String buildingName;
   final Floor floor;
 
+  /// Whether other phones can load this map; null if that is not known.
+  final bool? isInCloud;
+
   const FloorQrScreen({
     super.key,
     required this.buildingName,
     required this.floor,
+    this.isInCloud,
   });
 
   @override
   Widget build(BuildContext context) {
     final payloadString = floor.qrPayload;
+    final cloudColor = isInCloud == true ? Colors.greenAccent : Colors.orangeAccent;
     final shortRouteCode = '${floor.buildingId}/${floor.floorId}';
 
     return Scaffold(
@@ -96,19 +101,19 @@ class FloorQrScreen extends StatelessWidget {
                             ),
                           ],
                         ),
-                        Container(
+                        if (isInCloud != null) Container(
                           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                           decoration: BoxDecoration(
-                            color: Colors.green.withValues(alpha: 0.2),
+                            color: cloudColor.withValues(alpha: 0.2),
                             borderRadius: BorderRadius.circular(6),
-                            border: Border.all(color: Colors.greenAccent, width: 1),
+                            border: Border.all(color: cloudColor, width: 1),
                           ),
-                          child: const Text(
-                            'CLOUD ACTIVE',
+                          child: Text(
+                            isInCloud! ? 'IN THE CLOUD' : 'ONLY ON THIS PHONE',
                             style: TextStyle(
                               fontSize: 10,
                               fontWeight: FontWeight.bold,
-                              color: Colors.greenAccent,
+                              color: cloudColor,
                             ),
                           ),
                         ),
@@ -128,25 +133,28 @@ class FloorQrScreen extends StatelessWidget {
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Text(
-                                'Navigation Unique ID:',
-                                style: TextStyle(color: Colors.white54, fontSize: 11),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                shortRouteCode,
-                                style: const TextStyle(
-                                  color: Colors.amberAccent,
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.bold,
-                                  letterSpacing: 1.2,
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'Navigation Unique ID:',
+                                  style: TextStyle(color: Colors.white54, fontSize: 11),
                                 ),
-                              ),
-                            ],
+                                const SizedBox(height: 2),
+                                Text(
+                                  shortRouteCode,
+                                  style: const TextStyle(
+                                    color: Colors.amberAccent,
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.bold,
+                                    letterSpacing: 1.2,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
+                          const SizedBox(width: 8),
                           ElevatedButton.icon(
                             style: ElevatedButton.styleFrom(
                               backgroundColor: AppTheme.primaryCyan,
@@ -155,7 +163,7 @@ class FloorQrScreen extends StatelessWidget {
                             ),
                             onPressed: () {
                               Clipboard.setData(ClipboardData(text: shortRouteCode));
-                              ScaffoldMessenger.of(context).showSnackBar(
+                              ScaffoldMessenger.of(context)..clearSnackBars()..showSnackBar(
                                 SnackBar(
                                   content: Text('Copied Unique Route Code "$shortRouteCode" to clipboard!'),
                                   backgroundColor: Colors.green.shade800,
@@ -203,7 +211,7 @@ class FloorQrScreen extends StatelessWidget {
                       ),
                       onPressed: () {
                         Clipboard.setData(ClipboardData(text: payloadString));
-                        ScaffoldMessenger.of(context).showSnackBar(
+                        ScaffoldMessenger.of(context)..clearSnackBars()..showSnackBar(
                           const SnackBar(
                             content: Text('Copied full QR payload to clipboard.'),
                           ),
@@ -220,7 +228,7 @@ class FloorQrScreen extends StatelessWidget {
                         side: const BorderSide(color: AppTheme.primaryCyan),
                       ),
                       onPressed: () {
-                        ScaffoldMessenger.of(context).showSnackBar(
+                        ScaffoldMessenger.of(context)..clearSnackBars()..showSnackBar(
                           SnackBar(
                             content: Text('Route Access Code: $shortRouteCode\nPayload: $payloadString'),
                           ),

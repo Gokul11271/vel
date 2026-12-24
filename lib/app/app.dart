@@ -3,6 +3,9 @@ import '../services/repositories/building_repository.dart';
 import 'app_theme.dart';
 import '../features/home/presentation/home_screen.dart';
 
+/// Tells a list screen when it becomes visible again, so it can reload.
+final RouteObserver<ModalRoute<void>> routeObserver = RouteObserver<ModalRoute<void>>();
+
 class PathlumeApp extends StatelessWidget {
   final BuildingRepository? repository;
 
@@ -14,6 +17,7 @@ class PathlumeApp extends StatelessWidget {
       title: 'PATHLUME AR',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.darkTheme,
+      navigatorObservers: [routeObserver],
       home: HomeScreen(repository: repository),
     );
   }

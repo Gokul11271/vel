@@ -56,7 +56,7 @@ class _RegistrationSummaryScreenState extends State<RegistrationSummaryScreen> {
         setState(() {
           _isProcessing = false;
         });
-        ScaffoldMessenger.of(context).showSnackBar(
+        ScaffoldMessenger.of(context)..clearSnackBars()..showSnackBar(
           SnackBar(
             backgroundColor: Colors.redAccent,
             content: Text(
@@ -106,7 +106,7 @@ class _RegistrationSummaryScreenState extends State<RegistrationSummaryScreen> {
 
       if (!mounted) return;
 
-      ScaffoldMessenger.of(context).showSnackBar(
+      ScaffoldMessenger.of(context)..clearSnackBars()..showSnackBar(
         SnackBar(
           backgroundColor: _validationResult.isValid ? Colors.green : Colors.orange,
           content: Text(
@@ -127,6 +127,7 @@ class _RegistrationSummaryScreenState extends State<RegistrationSummaryScreen> {
               builder: (_) => FloorQrScreen(
                 buildingName: buildingName,
                 floor: updatedFloor,
+                isInCloud: widget.repository is FirebaseBuildingRepository ? true : null,
               ),
             ),
           );
@@ -140,7 +141,7 @@ class _RegistrationSummaryScreenState extends State<RegistrationSummaryScreen> {
         setState(() {
           _isProcessing = false;
         });
-        ScaffoldMessenger.of(context).showSnackBar(
+        ScaffoldMessenger.of(context)..clearSnackBars()..showSnackBar(
           SnackBar(
             backgroundColor: Colors.redAccent,
             duration: const Duration(seconds: 6),

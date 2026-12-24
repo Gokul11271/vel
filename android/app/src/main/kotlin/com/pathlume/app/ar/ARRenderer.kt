@@ -16,7 +16,7 @@ import java.nio.ShortBuffer
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 
-class ARRenderer : GLSurfaceView.Renderer {
+class ARRenderer {
     companion object {
         private const val TAG = "PATHLUME_AR"
         private const val ARROW_VISIBLE_DISTANCE = 12f
@@ -105,7 +105,37 @@ class ARRenderer : GLSurfaceView.Renderer {
         }
     }
 
-    override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
+    /** The view whose GL context owns the texture and shaders below. */
+    private var activeView: Any? = null
+
+    /**
+     * During a screen change the old and the new view exist together, each with
+     * its own GL thread and context. Only the newest one may use the session.
+     */
+    fun forView(view: Any) = object : GLSurfaceView.Renderer {
+        override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) = synchronized(sessionLock) {
+            activeView = view
+            lastDisplayRotation = -1
+            createSurface()
+        }
+
+        override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) = synchronized(sessionLock) {
+            if (activeView === view) changeSurface(width, height)
+        }
+
+        override fun onDrawFrame(gl: GL10?) = synchronized(sessionLock) {
+            if (activeView === view) drawFrame() else GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+        }
+    }
+
+    fun releaseView(view: Any) = synchronized(sessionLock) {
+        if (activeView === view) {
+            activeView = null
+            isTextureInitialized = false
+        }
+    }
+
+    private fun createSurface() {
         GLES20.glClearColor(0.0f, 0.0f, 0.0f, 1.0f)
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
 
@@ -218,17 +248,13 @@ class ARRenderer : GLSurfaceView.Renderer {
     private var lastDisplayWidth = -1
     private var lastDisplayHeight = -1
 
-    override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
+    private fun changeSurface(width: Int, height: Int) {
         surfaceWidth = width
         surfaceHeight = height
         GLES20.glViewport(0, 0, width, height)
     }
 
     private var frameCount = 0L
-
-    override fun onDrawFrame(gl: GL10?) {
-        synchronized(sessionLock) { drawFrame() }
-    }
 
     private fun drawFrame() {
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)

@@ -1,19 +1,17 @@
 import 'dart:async';
-import 'package:flutter/foundation.dart';
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart';
 import '../../../app/app_theme.dart';
+import '../../../core/platform/ar_platform.dart';
 import '../../../models/ar_pose.dart';
 import '../../../models/ar_tracking_state.dart';
 import '../../../models/floor.dart';
+import '../../../models/navigation_graph.dart';
 import '../../../models/navigation_node.dart';
 import '../../../navigation_core/graph_validator.dart';
 import '../../../navigation_core/registration_engine.dart';
-import '../../../services/android_ar_service.dart';
 import '../../../services/ar_service.dart';
 import '../../../services/repositories/building_repository.dart';
+import '../../../services/repositories/firebase_building_repository.dart';
 import '../../qr/presentation/floor_qr_screen.dart';
 
 class FloorRegistrationScreen extends StatefulWidget {
@@ -48,11 +46,12 @@ class _FloorRegistrationScreenState extends State<FloorRegistrationScreen> {
   StreamSubscription<ARPose>? _poseSubscription;
 
   int _placedAnchorCount = 0;
+  bool _isSaving = false;
 
   @override
   void initState() {
     super.initState();
-    _arService = AndroidARService();
+    _arService = ARPlatform.instance.createARService();
     _engine = RegistrationEngine();
     _engine.initializeRegistration(
       buildingId: widget.buildingId,
@@ -79,6 +78,7 @@ class _FloorRegistrationScreenState extends State<FloorRegistrationScreen> {
     }
 
     final hasPermission = await _arService.checkCameraPermission();
+    if (!mounted) return;
     if (!hasPermission) {
       final granted = await _arService.requestCameraPermission();
       if (!mounted) return;
@@ -97,6 +97,9 @@ class _FloorRegistrationScreenState extends State<FloorRegistrationScreen> {
       _isCheckingARCore = false;
     });
 
+    await _trackingSubscription?.cancel();
+    await _poseSubscription?.cancel();
+    if (!mounted) return;
     _trackingSubscription = _arService.trackingStateStream.listen((state) {
       // The state arrives with every pose; only act when it changes.
       if (mounted && state != _trackingState) {
@@ -125,6 +128,17 @@ class _FloorRegistrationScreenState extends State<FloorRegistrationScreen> {
     }
   }
 
+  /// Starts a new AR session, also when the last one never started.
+  Future<void> _restartAR() async {
+    setState(() {
+      _trackingState = ARTrackingState.initializing;
+      _currentPose = const ARPose(); // Positions of the old session are worthless.
+    });
+    if (!_isARSupported || !_isCameraPermissionGranted) return _initializeAR();
+    final success = await _arService.resetARSession();
+    if (mounted && !success) setState(() => _trackingState = ARTrackingState.error);
+  }
+
   @override
   void dispose() {
     _trackingSubscription?.cancel();
@@ -135,11 +149,11 @@ class _FloorRegistrationScreenState extends State<FloorRegistrationScreen> {
     super.dispose();
   }
 
-  void _handleAddNode() async {
+  /// Adds a node where the phone is now. Returns whether that worked.
+  Future<bool> _handleAddNode() async {
     if (_trackingState != ARTrackingState.tracking) {
       if (mounted) {
-        ScaffoldMessenger.of(context).hideCurrentSnackBar();
-        ScaffoldMessenger.of(context).showSnackBar(
+        ScaffoldMessenger.of(context)..clearSnackBars()..showSnackBar(
           const SnackBar(
             content: Text('AR tracking is not ready. Move camera slowly until tracking stabilizes.'),
             backgroundColor: Colors.orange,
@@ -147,7 +161,7 @@ class _FloorRegistrationScreenState extends State<FloorRegistrationScreen> {
           ),
         );
       }
-      return;
+      return false;
     }
 
     final pose = _currentPose;
@@ -155,19 +169,19 @@ class _FloorRegistrationScreenState extends State<FloorRegistrationScreen> {
       // Visitors are aligned by facing the poster, so the direction matters.
       if (pose.rotation.headingRadians == null) {
         _showWarning('Hold the phone upright and point it straight at the start poster.');
-        return;
+        return false;
       }
       _engine.setStartPoint(pose);
       if (_engine.capturedNodes.isEmpty) {
         _showWarning('Registration is not ready yet. Wait a moment and try again.');
-        return;
+        return false;
       }
     } else {
       _engine.startWalking();
       final result = _engine.addNode(position: pose.position, rotation: pose.rotation);
       if (!result.success) {
         _showWarning(result.warningMessage ?? 'The node could not be added.');
-        return;
+        return false;
       }
     }
 
@@ -193,8 +207,7 @@ class _FloorRegistrationScreenState extends State<FloorRegistrationScreen> {
 
     if (mounted) {
       setState(() {});
-      ScaffoldMessenger.of(context).hideCurrentSnackBar();
-      ScaffoldMessenger.of(context).showSnackBar(
+      ScaffoldMessenger.of(context)..clearSnackBars()..showSnackBar(
         SnackBar(
           content: Row(
             children: [
@@ -214,45 +227,64 @@ class _FloorRegistrationScreenState extends State<FloorRegistrationScreen> {
         ),
       );
     }
+    return true;
   }
 
   void _showWarning(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).hideCurrentSnackBar();
-    ScaffoldMessenger.of(context).showSnackBar(
+    ScaffoldMessenger.of(context)..clearSnackBars()..showSnackBar(
       SnackBar(content: Text(message), backgroundColor: Colors.orange, duration: const Duration(seconds: 2)),
     );
   }
 
-  void _handleReset() async {
-    await _arService.resetARSession();
-    await _arService.clearNodeAnchors();
-    await _arService.clearNavigationRoute();
+  /// Asks before an unsaved walk is thrown away.
+  Future<bool> _confirmDiscard() async {
+    if (_engine.capturedNodes.isEmpty) return true;
+    final discard = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete this map?'),
+        content: Text('The ${_engine.capturedNodes.length} nodes you recorded are not saved yet.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('KEEP MAPPING')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('DELETE'),
+          ),
+        ],
+      ),
+    );
+    return discard == true && mounted;
+  }
+
+  Future<void> _handleReset() async {
+    if (_isSaving || !await _confirmDiscard()) return;
     _engine.initializeRegistration(
       buildingId: widget.buildingId,
       floorId: widget.floorId,
     );
-    setState(() {
-      _placedAnchorCount = 0;
-    });
-    if (mounted) {
-      ScaffoldMessenger.of(context).hideCurrentSnackBar();
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Registration & AR Session Reset cleanly.'),
-          backgroundColor: Colors.grey,
-          duration: Duration(seconds: 2),
-        ),
-      );
-    }
+    _placedAnchorCount = 0;
+    await _restartAR();
   }
 
-  void _handleMarkTag(NodeType type) {
+  /// Tags belong to the place where the mapper stands, not to the last node.
+  static const double _sameSpotMeters = 0.8;
+
+  Future<void> _handleMarkTag(NodeType type) async {
     if (_engine.capturedNodes.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
+      ScaffoldMessenger.of(context)..clearSnackBars()..showSnackBar(
         const SnackBar(content: Text('Add at least one node first before tagging.')),
       );
       return;
+    }
+
+    if (_trackingState != ARTrackingState.tracking) {
+      _showWarning('AR tracking is not ready. Move the phone slowly and try again.');
+      return;
+    }
+    if (_currentPose.position.horizontalDistanceTo(_engine.capturedNodes.last.position) >= _sameSpotMeters) {
+      if (!await _handleAddNode() || !mounted) return;
     }
 
     final lastNode = _engine.capturedNodes.last;
@@ -266,7 +298,7 @@ class _FloorRegistrationScreenState extends State<FloorRegistrationScreen> {
       _engine.markTurn(position: lastNode.position, name: 'Turn ${lastNode.sequence}');
       if (mounted) {
         setState(() {});
-        ScaffoldMessenger.of(context).showSnackBar(
+        ScaffoldMessenger.of(context)..clearSnackBars()..showSnackBar(
           SnackBar(content: Text('Node ${lastNode.sequence} tagged as TURN')),
         );
       }
@@ -274,7 +306,7 @@ class _FloorRegistrationScreenState extends State<FloorRegistrationScreen> {
       _engine.markDoor(position: lastNode.position, name: 'Door ${lastNode.sequence}');
       if (mounted) {
         setState(() {});
-        ScaffoldMessenger.of(context).showSnackBar(
+        ScaffoldMessenger.of(context)..clearSnackBars()..showSnackBar(
           SnackBar(content: Text('Node ${lastNode.sequence} tagged as DOOR')),
         );
       }
@@ -283,9 +315,10 @@ class _FloorRegistrationScreenState extends State<FloorRegistrationScreen> {
 
   void _showDestinationDialog(NavigationNode lastNode) {
     final controller = TextEditingController(text: 'Destination ${_engine.capturedDestinations.length + 1}');
+    String? error;
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => StatefulBuilder(builder: (context, setDialogState) => AlertDialog(
         backgroundColor: AppTheme.cardDark,
         title: const Text('Mark Destination Node', style: TextStyle(color: Colors.white)),
         content: Column(
@@ -302,6 +335,8 @@ class _FloorRegistrationScreenState extends State<FloorRegistrationScreen> {
               style: const TextStyle(color: Colors.white),
               decoration: InputDecoration(
                 labelText: 'Destination Name (e.g. Room 101, Lobby)',
+                errorText: error,
+                errorMaxLines: 2,
                 labelStyle: const TextStyle(color: AppTheme.primaryCyan),
                 enabledBorder: OutlineInputBorder(
                   borderSide: const BorderSide(color: Colors.white24),
@@ -324,12 +359,18 @@ class _FloorRegistrationScreenState extends State<FloorRegistrationScreen> {
             style: ElevatedButton.styleFrom(backgroundColor: AppTheme.primaryCyan),
             onPressed: () {
               final name = controller.text.trim();
-              if (name.isNotEmpty) {
+              final isTaken = _engine.capturedDestinations.any(
+                (d) => d.nodeId != lastNode.nodeId && d.name.toLowerCase() == name.toLowerCase());
+              if (name.isEmpty || isTaken) {
+                setDialogState(() => error = name.isEmpty
+                    ? 'Enter a name.'
+                    : 'This floor already has "$name". Visitors need a different name.');
+              } else {
                 _engine.markDestination(position: lastNode.position, name: name);
                 Navigator.of(context).pop();
                 if (mounted) {
                   setState(() {});
-                  ScaffoldMessenger.of(context).showSnackBar(
+                  ScaffoldMessenger.of(context)..clearSnackBars()..showSnackBar(
                     SnackBar(content: Text('Destination "$name" tagged at Node ${lastNode.sequence}')),
                   );
                 }
@@ -338,19 +379,32 @@ class _FloorRegistrationScreenState extends State<FloorRegistrationScreen> {
             child: const Text('SAVE DESTINATION', style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
           ),
         ],
-      ),
+      )),
     );
   }
 
   Future<void> _saveAndGenerateQR() async {
-    final graph = _engine.finishAndProcessGraph();
-    final validator = GraphValidator();
-    final validationResult = validator.validateGraph(
-      graph,
+    if (_isSaving) return;
+    // Check before saving: an unfinished walk must never replace a working map
+    // or produce a QR code that leads nowhere. The walk can simply continue.
+    if (_engine.capturedDestinations.isEmpty) {
+      _showWarning('Add at least one destination: walk to it, add a node, then tap MARK DESTINATION.');
+      return;
+    }
+    final validationResult = GraphValidator().validateGraph(
+      NavigationGraph(
+        floorId: widget.floorId,
+        nodes: _engine.capturedNodes,
+        edges: _engine.capturedEdges,
+      ),
       destinations: _engine.capturedDestinations,
     );
-
-    final targetStatus = validationResult.isValid ? 'ready' : 'draft';
+    if (!validationResult.isValid) {
+      _showWarning('The map is not complete: ${validationResult.errors.first}');
+      return;
+    }
+    setState(() => _isSaving = true);
+    _engine.finishAndProcessGraph();
 
     final existingFloor = await widget.repository.getFloorById(widget.buildingId, widget.floorId);
     final updatedFloor = Floor(
@@ -362,27 +416,35 @@ class _FloorRegistrationScreenState extends State<FloorRegistrationScreen> {
       nodes: _engine.capturedNodes,
       edges: _engine.capturedEdges,
       destinations: _engine.capturedDestinations,
-      registrationStatus: targetStatus,
+      registrationStatus: 'ready',
       updatedAt: DateTime.now(),
       createdAt: existingFloor?.createdAt ?? DateTime.now(),
       version: existingFloor?.version ?? 1,
     );
 
-    await widget.repository.saveFloor(updatedFloor);
+    // The map is stored on this phone first; other phones need the cloud copy.
+    final repository = widget.repository;
+    bool? isInCloud;
+    if (repository is FirebaseBuildingRepository) {
+      try {
+        await repository.saveFloor(updatedFloor, rethrowCloudErrors: true);
+        isInCloud = true;
+      } catch (_) {
+        isInCloud = false;
+      }
+    } else {
+      await repository.saveFloor(updatedFloor);
+    }
 
     final building = await widget.repository.getBuildingById(widget.buildingId);
     final buildingName = building?.name ?? 'Building';
 
     if (!mounted) return;
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        backgroundColor: validationResult.isValid ? Colors.green : Colors.orange,
-        content: Text(
-          validationResult.isValid
-              ? 'Floor navigation graph saved and QR code generated!'
-              : 'Floor saved as DRAFT. Add destinations to complete graph.',
-        ),
+    ScaffoldMessenger.of(context)..clearSnackBars()..showSnackBar(
+      const SnackBar(
+        backgroundColor: Colors.green,
+        content: Text('Floor saved. Hang this QR code where you started.'),
       ),
     );
 
@@ -391,6 +453,7 @@ class _FloorRegistrationScreenState extends State<FloorRegistrationScreen> {
         builder: (_) => FloorQrScreen(
           buildingName: buildingName,
           floor: updatedFloor,
+          isInCloud: isInCloud,
         ),
       ),
     );
@@ -398,6 +461,26 @@ class _FloorRegistrationScreenState extends State<FloorRegistrationScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // Messages appear above the buttons, so they never block the next tap.
+    return Theme(
+      data: Theme.of(context).copyWith(
+        snackBarTheme: const SnackBarThemeData(
+          behavior: SnackBarBehavior.floating,
+          insetPadding: EdgeInsets.fromLTRB(16, 0, 16, 200),
+        ),
+      ),
+      child: PopScope(
+        canPop: _engine.capturedNodes.isEmpty,
+        onPopInvokedWithResult: (didPop, _) async {
+          final navigator = Navigator.of(context);
+          if (!didPop && await _confirmDiscard()) navigator.pop();
+        },
+        child: _buildScreen(),
+      ),
+    );
+  }
+
+  Widget _buildScreen() {
     return Scaffold(
       appBar: AppBar(
         title: Text('Register: ${widget.floorName}'),
@@ -412,7 +495,7 @@ class _FloorRegistrationScreenState extends State<FloorRegistrationScreen> {
       body: Stack(
         children: [
           // Native Golden Reference ARView / Camera Surface PlatformView
-          _buildARView(),
+          ARPlatform.instance.buildARView(),
 
           // AR Overlay Controls & HUD
           SafeArea(
@@ -421,10 +504,15 @@ class _FloorRegistrationScreenState extends State<FloorRegistrationScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _buildDiagnosticsPanel(),
-                  const SizedBox(height: 12),
-                  _buildGuidanceCard(),
-                  const Spacer(),
+                  Expanded(
+                    child: SingleChildScrollView(
+                      child: Column(children: [
+                        _buildDiagnosticsPanel(),
+                        const SizedBox(height: 12),
+                        _buildGuidanceCard(),
+                      ]),
+                    ),
+                  ),
                   if (!_isCameraPermissionGranted && !_isCheckingARCore && _isARSupported)
                     _buildPermissionErrorCard(),
                   if (!_isARSupported && !_isCheckingARCore)
@@ -437,36 +525,6 @@ class _FloorRegistrationScreenState extends State<FloorRegistrationScreen> {
           ),
         ],
       ),
-    );
-  }
-
-  Widget _buildARView() {
-    const String viewType = 'com.pathlume.app/ar_view';
-    const Map<String, dynamic> creationParams = <String, dynamic>{};
-
-    return PlatformViewLink(
-      viewType: viewType,
-      surfaceFactory: (context, controller) {
-        return AndroidViewSurface(
-          controller: controller as AndroidViewController,
-          gestureRecognizers: const <Factory<OneSequenceGestureRecognizer>>{},
-          hitTestBehavior: PlatformViewHitTestBehavior.opaque,
-        );
-      },
-      onCreatePlatformView: (params) {
-        return PlatformViewsService.initSurfaceAndroidView(
-          id: params.id,
-          viewType: viewType,
-          layoutDirection: TextDirection.ltr,
-          creationParams: creationParams,
-          creationParamsCodec: const StandardMessageCodec(),
-          onFocus: () {
-            params.onFocusChanged(true);
-          },
-        )
-          ..addOnPlatformViewCreatedListener(params.onPlatformViewCreated)
-          ..create();
-      },
     );
   }
 
@@ -492,20 +550,23 @@ class _FloorRegistrationScreenState extends State<FloorRegistrationScreen> {
             children: [
               Icon(Icons.monitor_heart_rounded, size: 16, color: AppTheme.primaryCyan),
               SizedBox(width: 6),
-              Text(
-                'AR DIAGNOSTICS & FLOOR MODULE',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.bold,
-                  color: AppTheme.primaryCyan,
-                  letterSpacing: 1.0,
+              Expanded(
+                child: Text(
+                  'AR DIAGNOSTICS & FLOOR MODULE',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                    color: AppTheme.primaryCyan,
+                    letterSpacing: 1.0,
+                  ),
                 ),
               ),
             ],
           ),
           const SizedBox(height: 10),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          Wrap(
+            spacing: 12,
+            runSpacing: 8,
             children: [
               _buildDiagItem('ARCore', arCoreText, _isARSupported ? Colors.greenAccent : Colors.redAccent),
               _buildDiagItem('Camera', cameraText, _isCameraPermissionGranted ? Colors.greenAccent : Colors.redAccent),
@@ -576,8 +637,13 @@ class _FloorRegistrationScreenState extends State<FloorRegistrationScreen> {
         description = 'Stand at arm\'s length from the wall where the start poster will hang and face it. Hold the phone upright, then add the start node.';
       } else {
         title = 'Nodes Registered: ${_engine.capturedNodes.length}';
-        description = 'Walk to next position and tap "+ ADD NODE", or tap "SAVE ROUTE".';
+        description = _engine.capturedDestinations.isEmpty
+            ? 'Markers are placed on the floor under you: look back and down to see them. Walk 1-2 m and add the next node.'
+            : 'Save now, or map another room: walk back along the markers and add a node at every corner.';
       }
+    } else if (_trackingState == ARTrackingState.stopped && _engine.capturedNodes.isEmpty) {
+      title = 'Starting the AR camera...';
+      description = 'Point the phone at the floor and move it slowly.';
     } else {
       title = 'Tracking: ${_trackingState.displayName.toUpperCase()}';
       description = 'Re-orient phone or press RESET to restart session.';
@@ -681,6 +747,14 @@ class _FloorRegistrationScreenState extends State<FloorRegistrationScreen> {
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 ActionChip(
+                  avatar: const Icon(Icons.place_rounded, size: 16, color: Colors.greenAccent),
+                  label: const Text('MARK DESTINATION', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                  backgroundColor: AppTheme.cardDark,
+                  side: const BorderSide(color: Colors.greenAccent),
+                  onPressed: () => _handleMarkTag(NodeType.destination),
+                ),
+                const SizedBox(width: 8),
+                ActionChip(
                   avatar: const Icon(Icons.turn_right_rounded, size: 16, color: AppTheme.primaryCyan),
                   label: const Text('MARK TURN', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
                   backgroundColor: AppTheme.cardDark,
@@ -694,14 +768,6 @@ class _FloorRegistrationScreenState extends State<FloorRegistrationScreen> {
                   backgroundColor: AppTheme.cardDark,
                   side: const BorderSide(color: Colors.purpleAccent),
                   onPressed: () => _handleMarkTag(NodeType.door),
-                ),
-                const SizedBox(width: 8),
-                ActionChip(
-                  avatar: const Icon(Icons.place_rounded, size: 16, color: Colors.greenAccent),
-                  label: const Text('MARK DESTINATION', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-                  backgroundColor: AppTheme.cardDark,
-                  side: const BorderSide(color: Colors.greenAccent),
-                  onPressed: () => _handleMarkTag(NodeType.destination),
                 ),
               ],
             ),
@@ -756,11 +822,11 @@ class _FloorRegistrationScreenState extends State<FloorRegistrationScreen> {
                 foregroundColor: Colors.black,
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               ),
-              onPressed: _saveAndGenerateQR,
+              onPressed: _isSaving ? null : _saveAndGenerateQR,
               icon: const Icon(Icons.check_circle_rounded),
-              label: const Text(
-                'SAVE ROUTE & GENERATE QR',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+              label: Text(
+                _isSaving ? 'SAVING...' : 'SAVE ROUTE & GENERATE QR',
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
               ),
             ),
           ),

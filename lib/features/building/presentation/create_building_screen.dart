@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/utils/short_id.dart';
 import '../../../models/building.dart';
 import '../../../services/repositories/building_repository.dart';
 import 'add_floor_screen.dart';
@@ -32,7 +33,7 @@ class _CreateBuildingScreenState extends State<CreateBuildingScreen> {
       _isSaving = true;
     });
 
-    final buildingId = 'building_${DateTime.now().millisecondsSinceEpoch}';
+    final buildingId = shortId('b');
     final newBuilding = Building(
       buildingId: buildingId,
       name: _nameController.text.trim(),
@@ -46,7 +47,7 @@ class _CreateBuildingScreenState extends State<CreateBuildingScreen> {
 
     if (!mounted) return;
 
-    ScaffoldMessenger.of(context).showSnackBar(
+    ScaffoldMessenger.of(context)..clearSnackBars()..showSnackBar(
       SnackBar(content: Text('Building "${newBuilding.name}" created!')),
     );
 

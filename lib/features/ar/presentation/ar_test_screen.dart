@@ -1,13 +1,9 @@
 import 'dart:async';
-import 'package:flutter/foundation.dart';
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart';
 import '../../../app/app_theme.dart';
+import '../../../core/platform/ar_platform.dart';
 import '../../../models/ar_pose.dart';
 import '../../../models/ar_tracking_state.dart';
-import '../../../services/android_ar_service.dart';
 import '../../../services/ar_service.dart';
 
 class ArTestScreen extends StatefulWidget {
@@ -32,7 +28,7 @@ class _ArTestScreenState extends State<ArTestScreen> {
   @override
   void initState() {
     super.initState();
-    _arService = AndroidARService();
+    _arService = ARPlatform.instance.createARService();
     _initializeAR();
   }
 
@@ -54,6 +50,7 @@ class _ArTestScreenState extends State<ArTestScreen> {
     }
 
     final hasPermission = await _arService.checkCameraPermission();
+    if (!mounted) return;
     if (!hasPermission) {
       final granted = await _arService.requestCameraPermission();
       if (!mounted) return;
@@ -72,6 +69,9 @@ class _ArTestScreenState extends State<ArTestScreen> {
       _isCheckingARCore = false;
     });
 
+    await _trackingSubscription?.cancel();
+    await _poseSubscription?.cancel();
+    if (!mounted) return;
     _trackingSubscription = _arService.trackingStateStream.listen((state) {
       if (mounted) {
         setState(() {
@@ -98,6 +98,17 @@ class _ArTestScreenState extends State<ArTestScreen> {
     }
   }
 
+  /// Starts a new AR session, also when the last one never started.
+  Future<void> _restartAR() async {
+    setState(() {
+      _trackingState = ARTrackingState.initializing;
+      _currentPose = const ARPose(); // Positions of the old session are worthless.
+    });
+    if (!_isARSupported || !_isCameraPermissionGranted) return _initializeAR();
+    final success = await _arService.resetARSession();
+    if (mounted && !success) setState(() => _trackingState = ARTrackingState.error);
+  }
+
   @override
   void dispose() {
     _trackingSubscription?.cancel();
@@ -115,9 +126,7 @@ class _ArTestScreenState extends State<ArTestScreen> {
         actions: [
           IconButton(
             icon: const Icon(Icons.refresh),
-            onPressed: () {
-              _arService.resetARSession();
-            },
+            onPressed: _restartAR,
             tooltip: 'Reset AR Session',
           )
         ],
@@ -125,7 +134,7 @@ class _ArTestScreenState extends State<ArTestScreen> {
       body: Stack(
         children: [
           // Native ARView / Camera Surface PlatformView
-          _buildARView(),
+          ARPlatform.instance.buildARView(),
 
           // AR Overlay Controls & HUD
           SafeArea(
@@ -150,36 +159,6 @@ class _ArTestScreenState extends State<ArTestScreen> {
           ),
         ],
       ),
-    );
-  }
-
-  Widget _buildARView() {
-    const String viewType = 'com.pathlume.app/ar_view';
-    const Map<String, dynamic> creationParams = <String, dynamic>{};
-
-    return PlatformViewLink(
-      viewType: viewType,
-      surfaceFactory: (context, controller) {
-        return AndroidViewSurface(
-          controller: controller as AndroidViewController,
-          gestureRecognizers: const <Factory<OneSequenceGestureRecognizer>>{},
-          hitTestBehavior: PlatformViewHitTestBehavior.opaque,
-        );
-      },
-      onCreatePlatformView: (params) {
-        return PlatformViewsService.initSurfaceAndroidView(
-          id: params.id,
-          viewType: viewType,
-          layoutDirection: TextDirection.ltr,
-          creationParams: creationParams,
-          creationParamsCodec: const StandardMessageCodec(),
-          onFocus: () {
-            params.onFocusChanged(true);
-          },
-        )
-          ..addOnPlatformViewCreatedListener(params.onPlatformViewCreated)
-          ..create();
-      },
     );
   }
 
@@ -406,9 +385,7 @@ class _ArTestScreenState extends State<ArTestScreen> {
               borderRadius: BorderRadius.circular(12),
             ),
           ),
-          onPressed: () async {
-            await _arService.resetARSession();
-          },
+          onPressed: _restartAR,
           child: const Text('RESET', style: TextStyle(color: AppTheme.primaryCyan)),
         ),
       ],

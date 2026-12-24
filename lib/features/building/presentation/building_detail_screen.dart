@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../app/app.dart';
 import '../../../app/app_theme.dart';
 import '../../../models/building.dart';
 import '../../../models/floor.dart';
@@ -25,7 +26,7 @@ class BuildingDetailScreen extends StatefulWidget {
   State<BuildingDetailScreen> createState() => _BuildingDetailScreenState();
 }
 
-class _BuildingDetailScreenState extends State<BuildingDetailScreen> {
+class _BuildingDetailScreenState extends State<BuildingDetailScreen> with RouteAware {
   Building? _building;
   List<Floor> _floors = [];
   bool _isLoading = true;
@@ -35,6 +36,21 @@ class _BuildingDetailScreenState extends State<BuildingDetailScreen> {
     super.initState();
     _loadData();
   }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    routeObserver.subscribe(this, ModalRoute.of(context)!);
+  }
+
+  @override
+  void dispose() {
+    routeObserver.unsubscribe(this);
+    super.dispose();
+  }
+
+  @override
+  void didPopNext() => _loadData();
 
   Future<void> _loadData() async {
     setState(() {
@@ -88,7 +104,7 @@ class _BuildingDetailScreenState extends State<BuildingDetailScreen> {
                               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                             ),
                             onPressed: () async {
-                              final res = await Navigator.of(context).push<bool>(
+                              await Navigator.of(context).push<bool>(
                                 MaterialPageRoute(
                                   builder: (_) => AddFloorScreen(
                                     buildingId: widget.buildingId,
@@ -96,9 +112,6 @@ class _BuildingDetailScreenState extends State<BuildingDetailScreen> {
                                   ),
                                 ),
                               );
-                              if (res == true) {
-                                _loadData();
-                              }
                             },
                             icon: const Icon(Icons.add, size: 18),
                             label: const Text('ADD FLOOR'),
@@ -191,7 +204,7 @@ class _BuildingDetailScreenState extends State<BuildingDetailScreen> {
             const SizedBox(height: 16),
             OutlinedButton.icon(
               onPressed: () async {
-                final res = await Navigator.of(context).push<bool>(
+                await Navigator.of(context).push<bool>(
                   MaterialPageRoute(
                     builder: (_) => AddFloorScreen(
                       buildingId: widget.buildingId,
@@ -199,9 +212,6 @@ class _BuildingDetailScreenState extends State<BuildingDetailScreen> {
                     ),
                   ),
                 );
-                if (res == true) {
-                  _loadData();
-                }
               },
               icon: const Icon(Icons.add),
               label: const Text('ADD FLOOR NOW'),
@@ -233,7 +243,7 @@ class _BuildingDetailScreenState extends State<BuildingDetailScreen> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Row(
+                Expanded(child: Row(
                   children: [
                     Container(
                       padding: const EdgeInsets.all(10),
@@ -250,7 +260,7 @@ class _BuildingDetailScreenState extends State<BuildingDetailScreen> {
                       ),
                     ),
                     const SizedBox(width: 12),
-                    Column(
+                    Expanded(child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
@@ -267,9 +277,10 @@ class _BuildingDetailScreenState extends State<BuildingDetailScreen> {
                           style: const TextStyle(fontSize: 11, color: Colors.white60),
                         ),
                       ],
-                    ),
+                    )),
                   ],
-                ),
+                )),
+                const SizedBox(width: 8),
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                   decoration: BoxDecoration(
@@ -315,7 +326,6 @@ class _BuildingDetailScreenState extends State<BuildingDetailScreen> {
                         ),
                       ),
                     );
-                    if (mounted) _loadData();
                   },
                   icon: const Icon(Icons.directions_walk_rounded, size: 16),
                   label: Text(floor.nodes.isNotEmpty ? 'RE-REGISTER FLOOR' : 'REGISTER FLOOR', style: const TextStyle(fontSize: 12)),
@@ -330,7 +340,7 @@ class _BuildingDetailScreenState extends State<BuildingDetailScreen> {
                     onPressed: isReady
                         ? () => _startNavigation(floor)
                         : () {
-                            ScaffoldMessenger.of(context).showSnackBar(
+                            ScaffoldMessenger.of(context)..clearSnackBars()..showSnackBar(
                               const SnackBar(
                                 content: Text('Floor is DRAFT or invalid. Complete registration and validation first.'),
                               ),

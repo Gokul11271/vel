@@ -220,12 +220,16 @@ class _DestinationSelectionScreenState extends State<DestinationSelectionScreen>
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Text(label, style: const TextStyle(fontSize: 12, color: Colors.white60)),
-          Text(
-            value,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.bold,
-              color: isHighlight ? Colors.greenAccent : Colors.white,
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              value,
+              textAlign: TextAlign.end,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
+                color: isHighlight ? Colors.greenAccent : Colors.white,
+              ),
             ),
           ),
         ],
@@ -405,9 +409,12 @@ class _DestinationSelectionScreenState extends State<DestinationSelectionScreen>
                 style: const TextStyle(color: AppTheme.accentBlue, fontSize: 10, fontWeight: FontWeight.bold),
               ),
             ),
-            Text(
-              'Node: ${dest.nodeId}',
-              style: const TextStyle(color: Colors.white54, fontSize: 11),
+            Expanded(
+              child: Text(
+                'Node: ${dest.nodeId}',
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: Colors.white54, fontSize: 11),
+              ),
             ),
           ],
         ),

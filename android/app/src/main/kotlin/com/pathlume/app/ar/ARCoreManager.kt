@@ -40,18 +40,16 @@ class ARCoreManager(private val context: Context) {
         }
     }
 
-    fun startARCoreSession(): Boolean {
+    enum class StartResult { STARTED, CAMERA_BUSY, FAILED }
+
+    fun startARCoreSession(): StartResult {
         return try {
             if (sessionManager.arSession == null) {
-                val session = sessionManager.createSession() ?: return false
+                val session = sessionManager.createSession() ?: return StartResult.FAILED
                 renderer.setSession(session)
             }
-            var resumed = sessionManager.resumeSession()
-            if (!resumed) {
-                try { Thread.sleep(250) } catch (_: Throwable) {}
-                resumed = sessionManager.resumeSession()
-            }
-            if (!resumed) return false
+            // The app tries again while another user is still closing the camera.
+            if (!sessionManager.resumeSession()) return StartResult.CAMERA_BUSY
 
             renderer.onFrameUpdateListener = { frame, _ ->
                 val camera = frame.camera
@@ -65,11 +63,11 @@ class ARCoreManager(private val context: Context) {
 
             isSessionActive = true
             Log.i(TAG, "PATHLUME_AR SESSION_STARTED")
-            true
+            StartResult.STARTED
         } catch (t: Throwable) {
             Log.e(TAG, "PATHLUME_AR SESSION_START_FAILED", t)
             isSessionActive = false
-            false
+            StartResult.FAILED
         }
     }
 

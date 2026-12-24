@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'dart:developer' as developer;
+import 'dart:math';
+import '../core/utils/short_id.dart';
 import '../models/ar_pose.dart';
 import '../models/ar_tracking_state.dart';
 import '../models/destination.dart';
@@ -9,7 +11,9 @@ import '../models/navigation_graph.dart';
 import '../models/navigation_node.dart';
 import '../models/qr_payload.dart';
 import '../models/registration_state.dart';
+import 'a_star.dart';
 import 'graph_processor.dart';
+import 'off_route_detector.dart';
 
 class NodeAddResult {
   final bool success;
@@ -176,7 +180,7 @@ class RegistrationEngine {
     }
 
     final timestamp = DateTime.now().millisecondsSinceEpoch;
-    final originId = 'origin_${_currentFloorId}_$timestamp';
+    final originId = shortId('o');
     final payload = QRPayload(
       buildingId: _currentBuildingId ?? '',
       floorId: _currentFloorId ?? '',
@@ -440,8 +444,48 @@ class RegistrationEngine {
     );
   }
 
+  /// How close the walk must pass to an earlier node to count as the same place.
+  /// Kept below the distance of two paths on both sides of a wall.
+  static const double _samePlaceMeters = 0.7;
+  static const double _minSavedMeters = 2.0;
+
+  /// Walking back from one room to reach the next records the same corridor
+  /// twice. Connect both walks where they meet, so that a route to the second
+  /// room does not lead through the first one.
+  void _connectCrossings() {
+    final byId = {for (final n in _capturedNodes) n.nodeId: n};
+    final candidates = <(double, NavigationNode, NavigationNode)>[];
+    for (final edge in List.of(_capturedEdges)) {
+      final a = byId[edge.fromNodeId]!, b = byId[edge.toNodeId]!;
+      for (final node in _capturedNodes) {
+        if (node == a || node == b) continue;
+        final gap = OffRouteDetector.horizontalDistanceToSegment(node.position, a.position, b.position);
+        if (gap > _samePlaceMeters) continue;
+        for (final end in [a, b]) {
+          candidates.add((node.position.horizontalDistanceTo(end.position), node, end));
+        }
+      }
+    }
+    candidates.sort((x, y) => x.$1.compareTo(y.$1));
+    for (final (direct, from, to) in candidates) {
+      final walk = AStarPathfinder().findPath(
+        graph: NavigationGraph(floorId: _currentFloorId ?? '', nodes: _capturedNodes, edges: _capturedEdges),
+        startNodeId: from.nodeId,
+        targetNodeId: to.nodeId,
+      );
+      if (walk != null && walk.totalDistance < direct + _minSavedMeters) continue;
+      _capturedEdges.add(NavigationEdge(
+        edgeId: 'edge_${from.nodeId}_${to.nodeId}',
+        fromNodeId: from.nodeId,
+        toNodeId: to.nodeId,
+        distance: max(0.1, direct),
+      ));
+    }
+  }
+
   NavigationGraph? finishAndProcessGraph() {
     _updateState(RegistrationState.processing);
+    _connectCrossings();
 
     final graph = _graphProcessor.processNodesAndEdges(
       floorId: _currentFloorId ?? '',

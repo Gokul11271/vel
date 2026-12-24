@@ -1,16 +1,14 @@
 import 'dart:async';
+import 'dart:math';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart';
 import '../../../app/app_theme.dart';
+import '../../../core/platform/ar_platform.dart';
 import '../../../models/destination.dart';
 import '../../../models/localization_state.dart';
 import '../../../models/navigation_session.dart';
 import '../../../models/qr_payload.dart';
 import '../../../navigation_core/route_projector.dart';
-import '../../../services/android_ar_service.dart';
 import '../../../services/ar_service.dart';
 import '../../../services/localization/localization_service.dart';
 import '../../../services/navigation/navigation_service.dart';
@@ -79,7 +77,7 @@ class _NavigationScreenState extends State<NavigationScreen> {
         targetFloorId: widget.floorId,
       );
     } else {
-      _arService = AndroidARService();
+      _arService = ARPlatform.instance.createARService();
       _qrProvider = AndroidQRLocalizationProvider();
     }
 
@@ -304,6 +302,7 @@ class _NavigationScreenState extends State<NavigationScreen> {
                 padding: const EdgeInsets.all(20.0),
                 child: Column(
                   children: [
+                    Expanded(child: SingleChildScrollView(child: Column(children: [
                     if (_isTestMode) _buildSimulationBadge(),
                     if (_localizationService.state == LocalizationState.lost)
                       _buildTrackingPausedWarning(),
@@ -312,11 +311,11 @@ class _NavigationScreenState extends State<NavigationScreen> {
                     else if (_localizationService.state == LocalizationState.waitingForQrPose)
                       _buildAlignCard()
                     else if (_navigationStarted) ...[
-                      _buildTurnInstructionHeader(),
+                      _buildLookAroundCard() ?? _buildTurnInstructionHeader(),
                       const SizedBox(height: 16),
                       _buildNavigationStateCard(),
                     ],
-                    const Spacer(),
+                    ]))),
                     if (_session?.navigationState == NavigationState.arrived)
                       _buildArrivalBanner(),
                     if (_isTestMode) _buildSimulatedMovementControl(),
@@ -332,37 +331,7 @@ class _NavigationScreenState extends State<NavigationScreen> {
     );
   }
 
-  Widget _buildARView() {
-    if (_isTestMode) return const SizedBox.shrink();
-
-    const String viewType = 'com.pathlume.app/ar_view';
-    const Map<String, dynamic> creationParams = <String, dynamic>{};
-
-    return PlatformViewLink(
-      viewType: viewType,
-      surfaceFactory: (context, controller) {
-        return AndroidViewSurface(
-          controller: controller as AndroidViewController,
-          gestureRecognizers: const <Factory<OneSequenceGestureRecognizer>>{},
-          hitTestBehavior: PlatformViewHitTestBehavior.opaque,
-        );
-      },
-      onCreatePlatformView: (params) {
-        return PlatformViewsService.initSurfaceAndroidView(
-          id: params.id,
-          viewType: viewType,
-          layoutDirection: TextDirection.ltr,
-          creationParams: creationParams,
-          creationParamsCodec: const StandardMessageCodec(),
-          onFocus: () {
-            params.onFocusChanged(true);
-          },
-        )
-          ..addOnPlatformViewCreatedListener(params.onPlatformViewCreated)
-          ..create();
-      },
-    );
-  }
+  Widget _buildARView() => _isTestMode ? const SizedBox.shrink() : ARPlatform.instance.buildARView();
 
   Widget _buildSimulationBadge() {
     return Container(
@@ -466,6 +435,40 @@ class _NavigationScreenState extends State<NavigationScreen> {
 
   /// A turn is announced from this far away; before that the user goes straight.
   static const double _turnAnnounceMeters = 3.0;
+
+  /// The arrows are only visible when the phone points along the path.
+  Widget? _buildLookAroundCard() {
+    final isOffRoute = _session?.navigationState == NavigationState.offRoute;
+    if (!isOffRoute && _session?.navigationState != NavigationState.navigating) return null;
+    final bearing = _session?.pathBearingRadians;
+    final degrees = (bearing ?? 0) * 180 / pi;
+    // Off the route, "go straight" and the turns of the route mean nothing.
+    if (!isOffRoute && degrees.abs() < 50) return null;
+    final (title, icon) = degrees.abs() < 50
+        ? ('GO BACK TO THE ARROWS', Icons.arrow_upward_rounded)
+        : degrees.abs() > 130
+            ? ('TURN AROUND', Icons.u_turn_left_rounded)
+            : degrees > 0
+                ? ('TURN TO YOUR RIGHT', Icons.turn_right_rounded)
+                : ('TURN TO YOUR LEFT', Icons.turn_left_rounded);
+    return _buildCard(Colors.amberAccent, [
+      Row(children: [
+        Icon(icon, size: 40, color: Colors.amberAccent),
+        const SizedBox(width: 16),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white)),
+            Text(
+              isOffRoute
+                  ? 'You have left the route. Go back until you see the arrows on the floor.'
+                  : 'The path is not in front of you. Point the phone slightly down to see the arrows on the floor.',
+              style: const TextStyle(fontSize: 13, color: Colors.white70),
+            ),
+          ]),
+        ),
+      ]),
+    ]);
+  }
 
   Widget _buildTurnInstructionHeader() {
     final nextInstruction = _session?.nextInstruction ?? TurnInstruction.straight;
@@ -571,8 +574,10 @@ class _NavigationScreenState extends State<NavigationScreen> {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          _buildInfoItem('DESTINATION', widget.destination.name),
+          Expanded(child: _buildInfoItem('DESTINATION', widget.destination.name)),
+          const SizedBox(width: 12),
           _buildInfoItem('NAV STATE', navState.displayName, _getNavStateColor(navState)),
+          const SizedBox(width: 12),
           _buildInfoItem('AR TRACKING', locState.displayName, Colors.greenAccent),
         ],
       ),
@@ -601,7 +606,12 @@ class _NavigationScreenState extends State<NavigationScreen> {
       children: [
         Text(label, style: const TextStyle(fontSize: 10, color: Colors.white54)),
         const SizedBox(height: 2),
-        Text(val, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: color)),
+        Text(
+          val,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: color),
+        ),
       ],
     );
   }

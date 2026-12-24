@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/utils/short_id.dart';
 import '../../../models/floor.dart';
 import '../../../services/repositories/building_repository.dart';
 
@@ -39,7 +40,7 @@ class _AddFloorScreenState extends State<AddFloorScreen> {
     });
 
     final floorNumber = int.parse(_numController.text.trim());
-    final floorId = 'floor_${widget.buildingId}_${DateTime.now().millisecondsSinceEpoch}';
+    final floorId = shortId('f');
 
     final newFloor = Floor(
       floorId: floorId,
@@ -52,7 +53,7 @@ class _AddFloorScreenState extends State<AddFloorScreen> {
 
     if (!mounted) return;
 
-    ScaffoldMessenger.of(context).showSnackBar(
+    ScaffoldMessenger.of(context)..clearSnackBars()..showSnackBar(
       SnackBar(content: Text('Floor "${newFloor.name}" created!')),
     );
 

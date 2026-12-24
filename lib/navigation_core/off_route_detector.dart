@@ -65,13 +65,17 @@ class OffRouteDetector {
   }
 
   /// Horizontal distance from point P to line segment AB
-  static double horizontalDistanceToSegment(Vector3D p, Vector3D a, Vector3D b) {
+  static double horizontalDistanceToSegment(Vector3D p, Vector3D a, Vector3D b) =>
+      p.horizontalDistanceTo(nearestPointOnSegment(p, a, b));
+
+  /// The point of segment AB that is closest to P, on the floor (y is 0).
+  static Vector3D nearestPointOnSegment(Vector3D p, Vector3D a, Vector3D b) {
     final abX = b.x - a.x;
     final abZ = b.z - a.z;
     final abLenSq = abX * abX + abZ * abZ;
-    if (abLenSq == 0.0) return p.horizontalDistanceTo(a);
+    if (abLenSq == 0.0) return Vector3D(x: a.x, z: a.z);
 
     final t = (((p.x - a.x) * abX + (p.z - a.z) * abZ) / abLenSq).clamp(0.0, 1.0);
-    return p.horizontalDistanceTo(Vector3D(x: a.x + t * abX, z: a.z + t * abZ));
+    return Vector3D(x: a.x + t * abX, z: a.z + t * abZ);
   }
 }
