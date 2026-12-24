@@ -3,6 +3,7 @@
 ## Environment Setup
 
 ### Prerequisites
+- Flutter 3.44.x (built with 3.44.9). Flutter 3.50 needs Android Gradle Plugin 9.1.1 or newer; this project uses 8.11.1
 - JDK 17 (`JAVA_HOME`)
 - Android SDK
 - Flutter SDK on `PATH`

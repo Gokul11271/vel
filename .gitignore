@@ -15,6 +15,9 @@ android/key.properties
 android/*.iml
 android/app/*.iml
 
+# Built apps (too large for GitHub)
+*.apk
+
 # Heap Dumps & Large Artifacts
 *.hprof
 
