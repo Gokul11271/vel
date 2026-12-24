@@ -86,7 +86,8 @@ void main() {
     await finish(tester, phone);
   });
 
-  for (int seed = 1; seed <= 8; seed++) {
+  // Most of these seeds caught a bug while the camera hand-over was written.
+  for (final seed in [1, 2, 4, 7, 8, 21, 24, 28, 35, 39]) {
     testWidgets('400 random screen changes, run $seed', (tester) async {
       final random = Random(seed);
       final phone = FakePhone(

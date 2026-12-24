@@ -44,13 +44,13 @@ Future<String?> _follow(WidgetTester tester, {double seconds = 60}) async {
   return null;
 }
 
-void _scenario(String name, Future<void> Function(WidgetTester) body, {bool knownBug = false}) {
+void _scenario(String name, Future<void> Function(WidgetTester) body, {bool isOpenIssue = false}) {
   testWidgets(name, (tester) async {
     await body(tester);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 10));
     expect(sim.world.isCameraInUse, isFalse);
-  }, skip: knownBug, timeout: const Timeout(Duration(minutes: 3)));
+  }, skip: isOpenIssue, timeout: const Timeout(Duration(minutes: 3)));
 }
 
 void main() {
@@ -158,9 +158,7 @@ void main() {
     });
   });
 
-  // These describe the wanted behaviour and fail today. Run them with
-  // `flutter test --run-skipped test/simulator/scenarios_test.dart`.
-  group('known bug:', () {
+  group('fixed bug:', () {
     _scenario('AR starts when a mapping screen is reopened quickly', (tester) async {
       await _mapFloor(tester, toRoom102, 'Room 102');
       await tap(tester, find.text('Test building'));
@@ -172,7 +170,7 @@ void main() {
       await wait(tester, 3);
       expect(sim.world.problems, isEmpty);
       expect(find.text('TRACKING'), findsOneWidget);
-    }, knownBug: true);
+    });
 
     _scenario('RESET restarts AR after it failed to start', (tester) async {
       await open(tester);
@@ -184,7 +182,7 @@ void main() {
       await tap(tester, find.text('RESET'));
       await wait(tester, 2);
       expect(find.text('TRACKING'), findsOneWidget);
-    }, knownBug: true);
+    });
 
     _scenario('a visitor who left the route is told to turn back', (tester) async {
       await _mapFloor(tester, toRoom102, 'Room 102');
@@ -196,7 +194,7 @@ void main() {
       expect(find.text('OFF ROUTE'), findsOneWidget);
       expect(find.text('GO STRAIGHT'), findsNothing);
       expect(find.text('TURN AROUND'), findsOneWidget);
-    }, knownBug: true);
+    });
 
     _scenario('the second room on a floor has a direct route', (tester) async {
       await open(tester);
@@ -218,7 +216,7 @@ void main() {
         length += route[i].horizontalDistanceTo(route[i - 1]);
       }
       expect(length, lessThan(22), reason: 'the direct walk is 20.5 m');
-    }, knownBug: true);
+    });
 
     for (final button in ['back', 'RESET']) {
       _scenario('$button asks before it throws away an unsaved map', (tester) async {
@@ -228,7 +226,25 @@ void main() {
         await tester.tap(button == 'back' ? find.byType(BackButton) : find.text('RESET'));
         await wait(tester);
         expect(find.byType(AlertDialog), findsOneWidget);
-      }, knownBug: true);
+        await tap(tester, find.text('KEEP MAPPING'));
+        await _save(tester);
+        expect(await navigateTo(tester, 'Room 102'), _reachedEnd, reason: 'the map is still complete');
+      });
+
+      _scenario('$button can still delete the map and start again', (tester) async {
+        await open(tester);
+        await createFloor(tester);
+        await mapTo(tester, toRoom102, 'Room 102');
+        await tester.tap(button == 'back' ? find.byType(BackButton) : find.text('RESET'));
+        await wait(tester);
+        await tap(tester, find.text('DELETE'));
+        if (button == 'back') await createFloor(tester);
+        await wait(tester, 2);
+        await mapTo(tester, toRoom101, 'Room 101');
+        await _save(tester);
+        expect(await navigateTo(tester, 'Room 101'), _reachedEnd);
+        expect(sim.world.problems, isEmpty);
+      });
     }
 
     _scenario('a destination is where the mapper stands', (tester) async {
@@ -248,16 +264,7 @@ void main() {
       await _save(tester);
       expect(await navigateTo(tester, 'Room 102'), _reachedEnd);
       expect(sim.world.distanceToRoom('Room 102'), lessThan(1));
-    }, knownBug: true);
-
-    _scenario('aligning 20 degrees off the poster is noticed', (tester) async {
-      await _mapFloor(tester, toRoom101, 'Room 101');
-      await _scanAndChoose(tester, 'Room 101');
-      sim.world.turn(left: 20 * pi / 180);
-      await wait(tester);
-      await tap(tester, _facingPoster);
-      expect(await _follow(tester), _reachedEnd);
-    }, knownBug: true);
+    });
 
     _scenario('two destinations cannot have the same name', (tester) async {
       await open(tester);
@@ -266,21 +273,28 @@ void main() {
       await walkTo(tester, 0, 6);
       await tap(tester, addNode);
       await tap(tester, find.text('MARK DESTINATION'));
-      await tester.enterText(find.byType(TextField), 'Toilet');
+      for (final name in ['Toilet', ' toilet ']) {
+        await tester.enterText(find.byType(TextField), name);
+        await tap(tester, find.text('SAVE DESTINATION'));
+        expect(find.textContaining('This floor already has'), findsOneWidget, reason: name);
+      }
+      await tester.enterText(find.byType(TextField), 'Toilet 2');
       await tap(tester, find.text('SAVE DESTINATION'));
+      expect(find.byType(AlertDialog), findsNothing);
       await _save(tester);
       sim.world.standAtPoster();
       await tap(tester, find.text('NAVIGATE'));
       await wait(tester);
       expect(find.text('Toilet'), findsOneWidget);
-    }, knownBug: true);
+      expect(find.text('Toilet 2'), findsOneWidget);
+    });
 
     _scenario('a long room name fits', (tester) async {
       await _mapFloor(tester, toRoom102, 'Department of Computer Science and Engineering Laboratory 204');
       await _scanAndChoose(tester, 'Department of Computer Science and Engineering Laboratory 204');
       await tap(tester, _facingPoster);
       expect(tester.takeException(), isNull);
-    }, knownBug: true);
+    });
 
     for (final (size, textScale) in [(const Size(360, 640), 1.0), (const Size(320, 568), 1.0), (const Size(360, 740), 1.3)]) {
       _scenario('fits on ${size.width.toInt()}x${size.height.toInt()} with text x$textScale', (tester) async {
@@ -297,7 +311,19 @@ void main() {
         await tap(tester, find.text('Test building'));
         await goHome(tester);
         expect(await navigateTo(tester, 'Room 102'), _reachedEnd);
-      }, knownBug: true);
+      });
     }
+  });
+  // See docs/KNOWN_ISSUES.md. A pass here would NOT solve issue 5: alignment and
+  // drift must be measured with ARCore on real phones.
+  group('open issue 5:', () {
+    _scenario('aligning 20 degrees off the poster is noticed', (tester) async {
+      await _mapFloor(tester, toRoom101, 'Room 101');
+      await _scanAndChoose(tester, 'Room 101');
+      sim.world.turn(left: 20 * pi / 180);
+      await wait(tester);
+      await tap(tester, _facingPoster);
+      expect(await _follow(tester), _reachedEnd);
+    }, isOpenIssue: true);
   });
 }

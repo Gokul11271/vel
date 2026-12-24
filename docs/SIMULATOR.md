@@ -32,3 +32,5 @@ With Flutter 3.44.9:
 
 Then replace the contents of `simulator_build` with those of `build/web`.
 During development, `flutter run -d chrome -t lib/main_simulator.dart` is quicker.
+
+Open problems are listed in [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
