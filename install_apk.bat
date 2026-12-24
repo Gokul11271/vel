@@ -1,25 +1,53 @@
 @echo off
-echo ===================================================
-echo   Installing Indoor Navigation APK to Android Device
-echo ===================================================
+title PATHLUME - USB APK Installer
+color 0A
 
-set "PATH=D:\Android\Sdk\platform-tools;%PATH%"
+echo ============================================================
+echo           PATHLUME - USB RELEASE APK INSTALLER
+echo ============================================================
+echo.
 
-echo Checking connected devices...
-adb devices
+set APK_PATH=build\app\outputs\flutter-apk\app-release.apk
+
+if not exist "%APK_PATH%" (
+    echo [ERROR] Release APK not found at %APK_PATH%
+    echo Building release APK now...
+    call E:\flutter\bin\flutter.bat build apk --release
+    if errorlevel 1 (
+        echo [ERROR] Build failed. Please fix build issues and try again.
+        pause
+        exit /b 1
+    )
+)
+
+echo [INFO] Found Release APK: %APK_PATH%
+echo [INFO] Checking for connected USB Android devices...
+echo.
+
+call E:\flutter\bin\flutter.bat devices
 
 echo.
-echo Installing app-release.apk...
-adb install -r "D:\vel\in_gokul_app\build\app\outputs\flutter-apk\app-release.apk"
+echo ============================================================
+echo Installing PATHLUME onto connected USB device...
+echo ============================================================
+echo.
 
-if %ERRORLEVEL% equ 0 (
+call E:\flutter\bin\flutter.bat install
+
+if errorlevel 1 (
     echo.
-    echo ===================================================
-    echo   Installation Successful!
-    echo ===================================================
+    echo [ERROR] Installation failed!
+    echo Please make sure:
+    echo  1. USB Debugging is turned ON in Developer Options on your phone.
+    echo  2. Your phone is unlocked and you allowed USB Debugging prompt on the screen.
+    echo  3. The phone is connected properly via USB cable.
+    echo.
 ) else (
     echo.
-    echo Installation failed. Ensure your phone has USB Debugging enabled and is connected.
+    echo ============================================================
+    echo [SUCCESS] PATHLUME updated APK successfully installed!
+    echo ============================================================
+    echo.
 )
 
 pause
