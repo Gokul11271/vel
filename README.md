@@ -1,105 +1,152 @@
-# 🧭 Indoor AR Navigation System
+# 📍 PATHLUME — Indoor AR Navigation System
 
-A comprehensive 3D Augmented Reality (AR) Indoor Navigation System built with Flutter, Dijkstra Shortest Path routing, Sensor Fusion (Compass + Step Detection PDR), and a Three.js 3D Floor Plan Node Creator.
+> **High-Precision Indoor Augmented Reality Navigation powered by Flutter, Native Android ARCore, OpenGL ES 3D Procedural Rendering, A* Graph Routing, and Cloud Firestore.**
 
 ---
 
-## 📦 APK File Locations
+## Current status
 
-The Android APK files are located at:
+Based on [varunkumar7116/PathLume](https://github.com/varunkumar7116/PathLume), with the position, alignment and floor-arrow code reworked.
 
-### 1. **Release APK (Recommended for Installation)**:
+- Automated tests cover routing, alignment, the navigation screen and the floor/arrow geometry.
+- **Not yet verified on a phone** since that rework. Follow `docs/physical_ar_validation_checklist.md` before relying on it.
+
+### Known limits
+
+- Android phones with ARCore only.
+- One floor per map; a route cannot change floors.
+- A floor is mapped as one continuous walk, so junctions with side branches are not supported.
+- The visitor aligns the map by facing the start poster. An error of a few degrees grows with distance (about 0.9 m sideways after 10 m at 5 degrees).
+- Release builds are signed with the debug key, and the repository contains no Firestore security rules.
+
+---
+
+## 🏗️ Core Architecture & System Constraints
+
+- **User Interface**: Flutter (Dart)
+- **Native AR Engine**: Android / Kotlin (`ARCore`, `GLSurfaceView`, `OpenGL ES 2.0/3.0`)
+- **Rendering Pipeline**: Procedural 3D OpenGL ES shader-based rendering (No Unity, No GLB assets, No external heavy engines)
+- **Backend & Persistence**: Firebase / Cloud Firestore (`cloud_firestore`)
+- **Localization Method**: QR Code Origin Identification + ARCore 6DoF VIO (Visual Inertial Odometry) (No VPS, No GPS, No fake/mocked poses)
+- **Pathfinding Algorithm**: Custom A* (A-Star) shortest path computation on `NavigationGraph`
+- **Data Abstraction**: `BuildingRepository` interface with `FirebaseBuildingRepository` and `LocalBuildingRepository` implementations.
+
+---
+
+## 🔄 End-to-End System Workflows
+
 ```
-D:\vel\in_gokul_app\build\app\outputs\flutter-apk\app-release.apk
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                         1. FLOOR REGISTRATION WORKFLOW                      │
+└─────────────────────────────────────────────────────────────────────────────┘
+  REGISTER BUILDING ──► CREATE FLOOR ──► OPEN AR CAMERA ──► WAIT FOR TRACKING
+                                                                  │
+  SUCCESS ANIMATION ◄── FIRESTORE WRITE ◄── SAVE ROUTE ◄── ADD NODES & DESTINATIONS
+          │
+  GENERATE QR ──► PRINTABLE / DISPLAYABLE FLOOR QR CODE (PATHLUME_V1)
+
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                          2. AR NAVIGATION WORKFLOW                          │
+└─────────────────────────────────────────────────────────────────────────────┘
+  NAVIGATE MODE ──► SCAN FLOOR QR ──► DECODE (buildingId | floorId | originId)
+                                                      │
+  SELECT DESTINATION ◄── DESERIALIZE GRAPH ◄── QUERY FIRESTORE DATABASE
+          │
+  COMPUTE A* ROUTE ──► ROUTE PROJECTOR ──► NATIVE OPENGL ES 3D AR NAVIGATION
 ```
-*Direct link:* [app-release.apk](file:///d:/vel/in_gokul_app/build/app/outputs/flutter-apk/app-release.apk) (Size: ~47.2 MB)
 
-*(Also available under:* `D:\vel\in_gokul_app\build\app\outputs\apk\release\app-release.apk`*)*
+### 1. Registration Workflow
+1. **Camera & AR Initialization**: The native `GLSurfaceView` mounts, binding the OES camera texture and starting an authoritative `ARCoreManager` session.
+2. **Origin (Node 0)**: The mapper stands at arm's length from the wall where the start poster will hang, faces it with the phone upright, and adds Node 0. Visitors must later stand and face the same way.
+3. **Multi-Node Mapping**: As the user walks, nodes are created at regular intervals. Specific nodes can be tagged as `TURN`, `DOOR`, or `DESTINATION` (with named labels).
+4. **Graph Validation**: Prior to saving, `GraphValidator` checks:
+   - Minimum required nodes and finite coordinates ($x, y, z \in \mathbb{R}$).
+   - Absence of self-loops and presence of positive edge distances.
+   - Graph connectivity and valid destination mapping.
+5. **Firestore Persistence**: The validated `NavigationGraph` is serialized to `buildings/{buildingId}/floors/{floorId}`.
+6. **QR Payload Generation**: Upon successful write, a high-contrast QR code encoding `PATHLUME_V1|<buildingId>|<floorId>|<originId>` is generated for printing/mounting at the origin.
 
-### 2. **Debug APK**:
-```
-D:\vel\in_gokul_app\build\app\outputs\flutter-apk\app-debug.apk
-```
-
----
-
-## 📲 How to Install the APK on Your Phone
-
-### Method 1: Automatic 1-Click Install via USB (ADB)
-1. Enable **Developer Options** and **USB Debugging** on your Android phone.
-2. Connect your phone to your PC via USB cable.
-3. Double-click the file:
-   ```
-   D:\vel\install_apk.bat
-   ```
-   *Direct link:* [install_apk.bat](file:///d:/vel/install_apk.bat)
+### 2. Navigation Workflow
+1. **QR Scanning & Decoding**: The user opens the Navigation camera and scans the floor's QR code.
+2. **Database Lookup**: The app parses `PATHLUME_V1`, queries Cloud Firestore for the exact `floorId`, and reconstructs the precise 3D `NavigationGraph`.
+3. **Alignment**: The visitor stands at the start poster, faces it and confirms. The map is turned to match the direction the phone is facing. Pitch and roll are ignored.
+4. **Destination Selection & Routing**: The user selects a target destination. The A* algorithm computes the shortest path along physical waypoints.
+5. **3D OpenGL AR Rendering**: `ARRenderer` finds the floor and draws solid 3D arrows on it about every metre, bending through corners, plus a path strip and a destination marker.
 
 ---
 
-### Method 2: Direct File Transfer (WhatsApp / Google Drive / USB Transfer)
-1. Copy the APK file [`app-release.apk`](file:///d:/vel/in_gokul_app/build/app/outputs/flutter-apk/app-release.apk) to your phone via USB cable, Google Drive, or messaging app.
-2. Open the file on your Android device.
-3. Allow **"Install from unknown sources"** when prompted.
-4. Tap **Install** and launch the app!
+## 🛠️ AR Tracking Stability & Thread-Safety Engine
 
----
+To eliminate tracking drops when adding multiple nodes, PATHLUME incorporates native hardening mechanisms:
 
-## 🚀 How to Run the Project (Development & Testing)
-
-### 1. **Run in Web Browser (Instant Simulation & Testing)**
-- **1-Click**: Double-click [`run_web.bat`](file:///d:/vel/run_web.bat)
-- **Terminal**:
-  ```powershell
-  cd D:\vel\in_gokul_app
-  flutter run -d chrome --web-port=8080
-  ```
-- **URL**: Open [http://localhost:8080](http://localhost:8080) in your browser.
-
----
-
-### 2. **Run on Connected Mobile Device via Flutter**
-- **1-Click**: Double-click [`run_mobile.bat`](file:///d:/vel/run_mobile.bat)
-- **Terminal**:
-  ```powershell
-  cd D:\vel\in_gokul_app
-  flutter run
-  ```
-
----
-
-### 3. **Rebuild the APK from Source**
-- **1-Click**: Double-click [`build_apk.bat`](file:///d:/vel/build_apk.bat)
-- **Terminal**:
-  ```powershell
-  cd D:\vel\in_gokul_app
-  flutter build apk --release
-  ```
-
----
-
-### 4. **Run the 3D Floor Plan Node Creator Tool (Three.js)**
-- **1-Click**: Double-click [`run_3d_editor.bat`](file:///d:/vel/run_3d_editor.bat)
-- **Terminal**:
-  ```powershell
-  cd D:\vel
-  python -m http.server 3000
-  ```
-- **URL**: Open [http://localhost:3000](http://localhost:3000) in your browser.
-- **Usage**: Click anywhere on the 3D building model to place navigation nodes and export `nodes.json`.
-
----
-
-## 🏛️ Project Architecture & Key Files
-
-| Component | File Path | Description |
+| Architectural Component | Solution Implemented | Technical Benefit |
 | :--- | :--- | :--- |
-| **Pathfinding Engine** | [`dijkstra.dart`](file:///d:/vel/in_gokul_app/lib/algorithms/dijkstra.dart) | Computes 3D shortest path across map waypoints |
-| **Graph Service** | [`graph_service.dart`](file:///d:/vel/in_gokul_app/lib/services/graph_service.dart) | Loads and manages nodes & edges from JSON |
-| **3D World Alignment** | [`world_alignment_service.dart`](file:///d:/vel/in_gokul_app/lib/services/world_alignment_service.dart) | Coordinate transformations & yaw matrix rotation |
-| **Sensor Fusion Tracking** | [`native_ar_position_provider.dart`](file:///d:/vel/in_gokul_app/lib/tracking/native_ar_position_provider.dart) | Compass heading + Accelerometer step detection |
-| **AR Direction Arrow** | [`ar_arrow.dart`](file:///d:/vel/in_gokul_app/lib/ar/ar_arrow.dart) | 3D relative bearing calculations & directional cue |
-| **Navigation State Machine** | [`navigation_controller.dart`](file:///d:/vel/in_gokul_app/lib/controllers/navigation_controller.dart) | Manages route progress, turns, and arrival thresholds |
-| **Camera Service** | [`camera_service.dart`](file:///d:/vel/in_gokul_app/lib/services/camera_service.dart) | Live camera feed integration with graceful fallback |
-| **AR Navigation Screen** | [`ar_navigation_screen.dart`](file:///d:/vel/in_gokul_app/lib/screens/ar_navigation_screen.dart) | Main HUD screen with live AR arrow, turns & progress |
-| **Calibration Screen** | [`calibration_screen.dart`](file:///d:/vel/in_gokul_app/lib/screens/calibration_screen.dart) | Space alignment & reticle anchoring screen |
-| **3D Web Node Editor** | [`main.js`](file:///d:/vel/main.js) | Three.js GLB model viewer and node creator tool |
+| **`ARAnchorManager.kt`** | `CopyOnWriteArrayList<Anchor>` & `ConcurrentHashMap` | Eliminates `ConcurrentModificationException` when mutating anchors on UI thread while rendering on GL thread. |
+| **`FloorRegistrationScreen.dart`** | `key: const ValueKey('pathlume_registration_ar_view')` | Prevents `PlatformViewLink` unmounting and EGL context destruction during Flutter `setState()` rebuilds. |
+| **`ARRenderer.kt`** | `try-finally` GL depth mask restoration | Guarantees `glDepthMask(true)` state restoration after custom 3D drawing to prevent camera background freezes. |
+| **Diagnostics HUD** | Real-time `PATHLUME_AR` diagnostic overlay | Displays real-time session owner, tracking state, pose age, and GL surface state for debugging. |
+
+---
+
+## 📁 Repository Structure
+
+```text
+indoor navigation app/
+├── android/
+│   └── app/
+│       ├── google-services.json           # Active Firebase configuration
+│       └── src/main/kotlin/com/pathlume/app/ar/
+│           ├── ARAnchorManager.kt         # Thread-safe 3D spatial anchor manager
+│           ├── ARCoreManager.kt           # Authoritative ARCore session controller
+│           ├── ARRenderer.kt              # OpenGL ES 2.0/3.0 procedural 3D renderer
+│           ├── NativeARView.kt            # PlatformView GLSurfaceView wrapper
+│           └── ARMethodChannel.kt         # Flutter <-> Kotlin bridge
+├── lib/
+│   ├── firebase_options.dart              # Default Firebase platform options
+│   ├── main.dart                          # Application entry & Firebase initialization
+│   ├── models/
+│   │   ├── navigation_graph.dart          # Graph, Node, Edge, and Destination contracts
+│   │   └── qr_payload.dart                # PATHLUME_V1 payload parser
+│   ├── features/
+│   │   ├── registration/                  # Floor registration & node placement UI
+│   │   ├── navigation/                    # Destination selection & AR navigation UI
+│   │   └── qr/                            # Printable QR code generation UI
+│   └── services/
+│       ├── graph_validator.dart           # Pre-save graph validation engine
+│       ├── pathfinding/                   # A* (A-Star) routing implementation
+│       └── repositories/
+│           ├── building_repository.dart   # Abstract repository interface
+│           └── firebase_building_repository.dart # Cloud Firestore implementation
+├── test/                                  # Unit & widget tests
+└── pubspec.yaml                           # Flutter package manifest
+```
+
+---
+
+## ⚡ Developer Commands & Testing
+
+### 1. Run Static Analysis
+```bash
+flutter analyze
+```
+
+### 2. Run Automated Unit & Widget Tests
+```bash
+flutter test
+```
+
+### 3. Build Production Release APK
+```bash
+flutter build apk --release
+```
+*Output binary location: `build/app/outputs/flutter-apk/app-release.apk`*
+
+### 4. Install Release APK onto Physical ARCore Device
+```bash
+adb install -r build/app/outputs/flutter-apk/app-release.apk
+```
+
+---
+
+## 📜 License & Project Credits![alt text](image.png)
+Developed as part of the **PATHLUME** Indoor AR Navigation Project. Built with Flutter, ARCore, Cloud Firestore, and OpenGL ES.
