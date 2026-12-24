@@ -154,23 +154,33 @@ Developed as part of the **PATHLUME** Indoor AR Navigation Project. Built with F
 
 
 
-Test it
-Create a building and a floor, then tap REGISTER FLOOR.
-Stand at arm's length from the wall where the QR poster will go. Face it with the phone upright and add the start node.
-Walk about 20 m with one turn, adding a node every 1–2 m. At the end, tap MARK DESTINATION.
-Tap SAVE ROUTE & GENERATE QR, then put the QR on that wall (printed or on another screen).
-Go to the home screen, start navigation, scan the QR and choose the destination. Face the poster, tap I AM FACING THE POSTER, and follow the arrows.
-⚠️ Use made-up building names. The app still saves to the PathLume author's online database.
+The new APK with all the fixes is on GitHub. Open this link **on your phone** to download it:
 
-How to tell me about a bug
-Just write it here, one bug at a time, like this:
+**https://github.com/Gokul11271/vel/raw/pathlume-rebuild/apk/PathLume-arm64-test.apk**
+
+It should install over the old app. If Android refuses, uninstall the old one first. **It hasn't run on a real phone yet**, so yours is the first real test.
+
+I built it from the same app code that passed all 145 tests, and checked that the fixes are inside. Your own commit with the last tests and documents went up in the same push, so everything is now on the `pathlume-rebuild` branch.
+
+## Test on the phone (about 10 minutes)
+**Make a new map.** Don't reuse old maps or QR codes.
+
+1. **Quick reopening:** open the AR test screen (flask icon, top right), go back, and open it again straight away. Do this 10 times. **Tracking** should show **TRACKING** each time.
+2. **Scanner:** switch quickly between **NAVIGATE** and the AR test screen. The camera picture should always appear.
+3. **Mapping:** map a short corridor with one turn, mark a room and save the QR code.
+4. **Navigation:** scan the QR code, choose the room, face the poster squarely and follow the arrows.
+5. **Second QR:** map the same floor again and scan the new code.
+
+If something fails, send me the phone model, the step number and a screenshot. For AR problems, include the **Tracking** and **Anchors** boxes.
+
+## Keep in mind
+- **Arrows drifting sideways** is probably bug 5, which is still open. Note roughly how far off they are and after how many metres; that's the measurement we need.
+- **Use the new file only.** `apk/PathLume-test.apk` in your project folder is still the old version.
+- **Use made-up building names.** The app still saves to the PathLume author's online database.
+- **The repo was public when I last checked,** and PathLume has no licence that allows sharing it. I still suggest making it private.
+- **Each APK adds about 90 MB to the repo for good.** For the next one, I suggest GitHub Releases instead.
+- 
 
 
-Phone: Samsung A54, Android 14
-Screen: AR navigation
-What I did: scanned the QR, tapped "I am facing the poster"
-Expected: arrows on the floor
-What happened: arrows floating at knee height
-Every time? yes
-Screenshots help most. Paste them here, or save them in the project folder and tell me the file name. For moving problems, record the screen and send me 2–3 screenshots from it.
-If the app crashes or freezes, turn on USB debugging, connect the phone to this PC and tell me. I can then read the exact error from the phone.
+
+
