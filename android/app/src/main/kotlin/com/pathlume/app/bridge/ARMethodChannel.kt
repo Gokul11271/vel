@@ -38,7 +38,9 @@ class ARMethodChannel(
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "checkARAvailability" -> {
-                result.success(arCoreManager.checkARAvailability())
+                arCoreManager.checkARAvailability { supported ->
+                    activity.runOnUiThread { result.success(supported) }
+                }
             }
             "checkCameraPermission" -> {
                 val hasPermission = ContextCompat.checkSelfPermission(
@@ -97,9 +99,6 @@ class ARMethodChannel(
             "stopLocalization" -> {
                 arCoreManager.stopARCoreSession()
                 result.success(true)
-            }
-            "requestQRPose" -> {
-                result.success(arCoreManager.requestQRPose())
             }
             "getTrackingState" -> {
                 result.success(arCoreManager.getTrackingState())

@@ -15,15 +15,10 @@ class ARMessageHandler(private val arCoreManager: ARCoreManager) : EventChannel.
             if (isStreaming) {
                 val poseData = arCoreManager.getCurrentPose()
                 if (poseData != null) {
-                    val eventMap = mutableMapOf<String, Any>(
+                    val eventMap = mapOf<String, Any>(
                         "trackingState" to poseData.trackingState,
-                        "pose" to poseData.toMap(),
-                        "depthSupported" to arCoreManager.depthManager.isDepthSupported,
-                        "depthAvailable" to arCoreManager.depthManager.isDepthAvailable
+                        "pose" to poseData.toMap()
                     )
-                    arCoreManager.augmentedImageManager.latestImagePoseData?.let {
-                        eventMap["augmentedImage"] = it
-                    }
                     eventSink?.success(eventMap)
                 }
                 mainHandler.postDelayed(this, 100) // 10Hz Flutter UI status update stream
@@ -34,6 +29,7 @@ class ARMessageHandler(private val arCoreManager: ARCoreManager) : EventChannel.
     override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
         this.eventSink = events
         this.isStreaming = true
+        mainHandler.removeCallbacks(updateRunnable)
         mainHandler.post(updateRunnable)
     }
 

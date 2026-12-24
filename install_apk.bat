@@ -12,7 +12,7 @@ set APK_PATH=build\app\outputs\flutter-apk\app-release.apk
 if not exist "%APK_PATH%" (
     echo [ERROR] Release APK not found at %APK_PATH%
     echo Building release APK now...
-    call E:\flutter\bin\flutter.bat build apk --release
+    call flutter build apk --release
     if errorlevel 1 (
         echo [ERROR] Build failed. Please fix build issues and try again.
         pause
@@ -24,7 +24,7 @@ echo [INFO] Found Release APK: %APK_PATH%
 echo [INFO] Checking for connected USB Android devices...
 echo.
 
-call E:\flutter\bin\flutter.bat devices
+call flutter devices
 
 echo.
 echo ============================================================
@@ -32,7 +32,7 @@ echo Installing PATHLUME onto connected USB device...
 echo ============================================================
 echo.
 
-call E:\flutter\bin\flutter.bat install
+call flutter install
 
 if errorlevel 1 (
     echo.

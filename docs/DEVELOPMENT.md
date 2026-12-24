@@ -4,29 +4,20 @@
 
 ### Prerequisites
 - JDK 17 (`JAVA_HOME`)
-- Android SDK (`ANDROID_HOME=E:\Android`)
-- Flutter SDK (`E:\flutter\bin`)
+- Android SDK
+- Flutter SDK on `PATH`
 - Android device with ARCore support (or Android Emulator with ARCore)
 
 ### Building & Running
 
 ```powershell
-# Set environment
-$env:ANDROID_HOME = "E:\Android"
-$env:JAVA_HOME = "C:\Program Files\Eclipse Adoptium\jdk-17.0.20.8-hotspot"
-$env:PATH = "E:\flutter\bin;E:\Android\platform-tools;C:\Program Files\Eclipse Adoptium\jdk-17.0.20.8-hotspot\bin;" + $env:PATH
+flutter test
+flutter build apk --debug
+flutter build apk --release
+adb install -r build/app/outputs/flutter-apk/app-release.apk
 
-# Run tests
-E:\flutter\bin\flutter.bat test
-
-# Build debug APK
-E:\flutter\bin\flutter.bat build apk --debug
-
-# Build release APK
-E:\flutter\bin\flutter.bat build apk --release
-
-# Install APK on connected device
-E:\Android\platform-tools\adb.exe install -r build/app/outputs/flutter-apk/app-release.apk
+# Native floor and arrow geometry tests (after one flutter build)
+cd android; .\gradlew :app:testDebugUnitTest
 ```
 
 ## Testing AR Features

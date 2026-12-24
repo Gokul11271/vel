@@ -1,6 +1,7 @@
 import 'dart:math';
 import '../models/ar_pose.dart';
 import '../models/route.dart';
+import 'off_route_detector.dart';
 
 enum TurnInstruction {
   straight,
@@ -36,12 +37,18 @@ extension TurnInstructionX on TurnInstruction {
 class RouteProgress {
   final int currentWaypointIndex;
   final double distanceRemainingMeters;
+
+  /// The next real turn ahead, however far away it is.
   final TurnInstruction currentInstruction;
+
+  /// Walking distance to that turn. Null when there is no turn ahead.
+  final double? distanceToTurnMeters;
 
   const RouteProgress({
     required this.currentWaypointIndex,
     required this.distanceRemainingMeters,
     required this.currentInstruction,
+    this.distanceToTurnMeters,
   });
 }
 
@@ -61,54 +68,76 @@ class RouteProjector {
       );
     }
 
-    final nodes = activeRoute.pathNodes;
-    int closestSegmentIndex = previousWaypointIndex.clamp(0, max(0, nodes.length - 1));
+    final points = [for (final node in activeRoute.pathNodes) node.position];
+    final last = points.length - 1;
+    int index = previousWaypointIndex.clamp(0, last);
 
-    // Advance waypoint index if within waypointAcceptanceRadius of current target waypoint node
-    if (closestSegmentIndex < nodes.length - 1) {
-      final targetWaypointPos = nodes[closestSegmentIndex + 1].position;
-      final distToNextWaypoint = currentFloorPosition.distanceTo(targetWaypointPos);
-      if (distToNextWaypoint < waypointAcceptanceRadius) {
-        closestSegmentIndex = min(nodes.length - 1, closestSegmentIndex + 1);
+    // Move on to a later segment when the user is clearly closer to it, so that
+    // passing a waypoint wide does not leave progress stuck behind them.
+    if (index < last) {
+      final base = index;
+      double best = OffRouteDetector.horizontalDistanceToSegment(
+        currentFloorPosition, points[base], points[base + 1]);
+      for (int i = base + 1; i < last && i <= base + _segmentLookAhead; i++) {
+        final distance = OffRouteDetector.horizontalDistanceToSegment(
+          currentFloorPosition, points[i], points[i + 1]);
+        if (distance + _segmentSwitchMarginMeters < best) {
+          best = distance;
+          index = i;
+        }
       }
     }
 
-    // Calculate remaining distance along route from user's position
-    double distRemaining = 0.0;
-
-    if (closestSegmentIndex >= nodes.length - 1) {
-      distRemaining = currentFloorPosition.distanceTo(nodes.last.position);
-    } else {
-      // Distance from current position to next waypoint
-      distRemaining += currentFloorPosition.distanceTo(nodes[closestSegmentIndex + 1].position);
-      // Sum distance for remaining segments
-      for (int i = closestSegmentIndex + 1; i < nodes.length - 1; i++) {
-        distRemaining += nodes[i].position.distanceTo(nodes[i + 1].position);
-      }
+    // Reaching the end of the current segment also counts as progress.
+    if (index < last &&
+        currentFloorPosition.horizontalDistanceTo(points[index + 1]) < waypointAcceptanceRadius) {
+      index++;
     }
 
-    // Turn instruction calculation
+    if (index >= last) {
+      return RouteProgress(
+        currentWaypointIndex: last,
+        distanceRemainingMeters: currentFloorPosition.horizontalDistanceTo(points[last]),
+        currentInstruction: TurnInstruction.arriving,
+      );
+    }
+
     TurnInstruction instruction = TurnInstruction.straight;
-
-    if (closestSegmentIndex >= nodes.length - 1) {
-      instruction = TurnInstruction.arriving;
-    } else {
-      final p1 = nodes[closestSegmentIndex].position;
-      final p2 = nodes[closestSegmentIndex + 1].position;
-
-      if (closestSegmentIndex + 2 < nodes.length) {
-        final p3 = nodes[closestSegmentIndex + 2].position;
-        instruction = _calculateTurnAngle(p1, p2, p3);
-      } else {
-        instruction = TurnInstruction.straight;
+    double? distanceToTurn;
+    double distance = currentFloorPosition.horizontalDistanceTo(points[index + 1]);
+    for (int i = index + 1; i < last; i++) {
+      if (distanceToTurn == null) {
+        final before = _distinctPoint(points, i, -1);
+        final after = _distinctPoint(points, i, 1);
+        if (before != null && after != null) {
+          final turn = _calculateTurnAngle(before, points[i], after);
+          if (turn != TurnInstruction.straight) {
+            instruction = turn;
+            distanceToTurn = distance;
+          }
+        }
       }
+      distance += points[i].horizontalDistanceTo(points[i + 1]);
     }
 
     return RouteProgress(
-      currentWaypointIndex: closestSegmentIndex,
-      distanceRemainingMeters: max(0.0, distRemaining),
+      currentWaypointIndex: index,
+      distanceRemainingMeters: distance,
       currentInstruction: instruction,
+      distanceToTurnMeters: distanceToTurn,
     );
+  }
+
+  static const int _segmentLookAhead = 3;
+  static const double _segmentSwitchMarginMeters = 0.1;
+
+  /// Nearest point before/after [index] far enough away to give a direction;
+  /// almost coincident waypoints would otherwise produce random turns.
+  static Vector3D? _distinctPoint(List<Vector3D> points, int index, int step) {
+    for (int i = index + step; i >= 0 && i < points.length; i += step) {
+      if (points[i].horizontalDistanceTo(points[index]) >= 0.3) return points[i];
+    }
+    return null;
   }
 
   /// Classifies turn angle between vector P1->P2 and P2->P3

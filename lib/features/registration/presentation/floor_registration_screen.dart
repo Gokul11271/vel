@@ -98,10 +98,12 @@ class _FloorRegistrationScreenState extends State<FloorRegistrationScreen> {
     });
 
     _trackingSubscription = _arService.trackingStateStream.listen((state) {
-      if (mounted) {
+      // The state arrives with every pose; only act when it changes.
+      if (mounted && state != _trackingState) {
         setState(() {
           _trackingState = state;
         });
+        _engine.updateTrackingState(state);
       }
     });
 
@@ -128,6 +130,7 @@ class _FloorRegistrationScreenState extends State<FloorRegistrationScreen> {
     _trackingSubscription?.cancel();
     _poseSubscription?.cancel();
     _arService.stopARSession();
+    _arService.dispose();
     _engine.dispose();
     super.dispose();
   }
@@ -147,38 +150,32 @@ class _FloorRegistrationScreenState extends State<FloorRegistrationScreen> {
       return;
     }
 
-    // 1. Send native marker anchor request (Exact AR TEST mechanism)
-    final anchorSuccess = await _arService.placeTestMarker();
-    if (anchorSuccess) {
-      _placedAnchorCount++;
-    } else {
-      await _arService.addNodeAnchor(
-        _currentPose.position.x,
-        _currentPose.position.y,
-        _currentPose.position.z,
-      );
-      _placedAnchorCount++;
-    }
-
-    // 2. Add node to Registration Engine
+    final pose = _currentPose;
     if (_engine.capturedNodes.isEmpty) {
-      _engine.setStartPoint(_currentPose);
-      _engine.startWalking();
-      _engine.addNode(
-        position: _currentPose.position,
-        rotation: _currentPose.rotation,
-        forceAdd: true,
-      );
+      // Visitors are aligned by facing the poster, so the direction matters.
+      if (pose.rotation.headingRadians == null) {
+        _showWarning('Hold the phone upright and point it straight at the start poster.');
+        return;
+      }
+      _engine.setStartPoint(pose);
+      if (_engine.capturedNodes.isEmpty) {
+        _showWarning('Registration is not ready yet. Wait a moment and try again.');
+        return;
+      }
     } else {
       _engine.startWalking();
-      _engine.addNode(
-        position: _currentPose.position,
-        rotation: _currentPose.rotation,
-        forceAdd: true,
-      );
+      final result = _engine.addNode(position: pose.position, rotation: pose.rotation);
+      if (!result.success) {
+        _showWarning(result.warningMessage ?? 'The node could not be added.');
+        return;
+      }
     }
 
-    // 3. Update native 3D route ribbon geometry
+    if (await _arService.addNodeAnchor(pose.position.x, pose.position.y, pose.position.z)) {
+      _placedAnchorCount++;
+    }
+
+    // Update native 3D route ribbon geometry
     final points = _engine.capturedNodes.map((n) => n.position).toList();
     Vector3D? dest;
     if (_engine.capturedDestinations.isNotEmpty) {
@@ -219,6 +216,14 @@ class _FloorRegistrationScreenState extends State<FloorRegistrationScreen> {
     }
   }
 
+  void _showWarning(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message), backgroundColor: Colors.orange, duration: const Duration(seconds: 2)),
+    );
+  }
+
   void _handleReset() async {
     await _arService.resetARSession();
     await _arService.clearNodeAnchors();
@@ -251,6 +256,10 @@ class _FloorRegistrationScreenState extends State<FloorRegistrationScreen> {
     }
 
     final lastNode = _engine.capturedNodes.last;
+    if (lastNode.type == NodeType.start) {
+      _showWarning('This is the start node. Walk on and add another node to tag.');
+      return;
+    }
     if (type == NodeType.destination) {
       _showDestinationDialog(lastNode);
     } else if (type == NodeType.turn) {
@@ -395,10 +404,8 @@ class _FloorRegistrationScreenState extends State<FloorRegistrationScreen> {
         actions: [
           IconButton(
             icon: const Icon(Icons.refresh),
-            onPressed: () {
-              _arService.resetARSession();
-            },
-            tooltip: 'Reset AR Session',
+            onPressed: _handleReset,
+            tooltip: 'Start registration again',
           )
         ],
       ),
@@ -566,7 +573,7 @@ class _FloorRegistrationScreenState extends State<FloorRegistrationScreen> {
     } else if (_trackingState == ARTrackingState.tracking) {
       if (_engine.capturedNodes.isEmpty) {
         title = 'Tracking: TRACKING';
-        description = 'Press "+ ADD NODE" to place Node 0 (Start Origin).';
+        description = 'Stand at arm\'s length from the wall where the start poster will hang and face it. Hold the phone upright, then add the start node.';
       } else {
         title = 'Nodes Registered: ${_engine.capturedNodes.length}';
         description = 'Walk to next position and tap "+ ADD NODE", or tap "SAVE ROUTE".';

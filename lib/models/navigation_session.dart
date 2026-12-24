@@ -54,6 +54,7 @@ class NavigationSession {
   final RoutePath? activeRoute;
   final int currentWaypointIndex;
   final TurnInstruction nextInstruction;
+  final double? distanceToTurnMeters;
   final double distanceRemainingMeters;
   final double distanceTraveledMeters;
   final int timestamp;
@@ -73,6 +74,7 @@ class NavigationSession {
     this.activeRoute,
     this.currentWaypointIndex = 0,
     this.nextInstruction = TurnInstruction.straight,
+    this.distanceToTurnMeters,
     this.distanceRemainingMeters = 0.0,
     this.distanceTraveledMeters = 0.0,
     required this.timestamp,
@@ -93,6 +95,7 @@ class NavigationSession {
         'activeRoute': activeRoute?.toJson(),
         'currentWaypointIndex': currentWaypointIndex,
         'nextInstruction': nextInstruction.displayName,
+        'distanceToTurnMeters': distanceToTurnMeters,
         'distanceRemainingMeters': distanceRemainingMeters,
         'distanceTraveledMeters': distanceTraveledMeters,
         'timestamp': timestamp,
@@ -140,6 +143,7 @@ class NavigationSession {
         (t) => t.displayName == json['nextInstruction'],
         orElse: () => TurnInstruction.straight,
       ),
+      distanceToTurnMeters: (json['distanceToTurnMeters'] as num?)?.toDouble(),
       distanceRemainingMeters: (json['distanceRemainingMeters'] as num?)?.toDouble() ?? 0.0,
       distanceTraveledMeters: (json['distanceTraveledMeters'] as num?)?.toDouble() ?? 0.0,
       timestamp: (json['timestamp'] as num?)?.toInt() ?? 0,

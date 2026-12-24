@@ -207,6 +207,7 @@ class AndroidARService implements ARService {
   @override
   Stream<ARPose> get poseStream => _poseController.stream;
 
+  @override
   void dispose() {
     _eventSubscription?.cancel();
     _trackingStateController.close();

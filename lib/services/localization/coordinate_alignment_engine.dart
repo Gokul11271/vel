@@ -7,12 +7,22 @@ class CoordinateAlignmentEngine {
 
   CoordinateTransform? get currentTransform => _currentTransform;
 
-  /// Calculate the 3D rigid alignment transform connecting Floor Space to ARCore World Space
-  CoordinateTransform computeAlignmentTransform({
+  /// Calculate the transform connecting Floor Space to ARCore World Space.
+  ///
+  /// Both the mapper and the visitor stand at the start poster and face it, so
+  /// the two headings must match. Both spaces are gravity aligned, so only the
+  /// heading is used: tilting the phone must not tilt the map.
+  ///
+  /// Returns null when either pose has no usable heading.
+  CoordinateTransform? computeAlignmentTransform({
     required FloorOrigin registeredOrigin,
     required ARPose currentARWorldPose,
   }) {
-    final rotation = currentARWorldPose.rotation;
+    final currentHeading = currentARWorldPose.rotation.headingRadians;
+    final originHeading = registeredOrigin.rotation.headingRadians;
+    if (currentHeading == null || originHeading == null) return null;
+
+    final rotation = Quaternion4D.fromHeading(currentHeading - originHeading);
 
     final tempTransform = CoordinateTransform(
       translation: const Vector3D(x: 0.0, y: 0.0, z: 0.0),
@@ -36,7 +46,7 @@ class CoordinateAlignmentEngine {
       createdAt: DateTime.now().millisecondsSinceEpoch,
     );
 
-    return _currentTransform!;
+    return _currentTransform;
   }
 
   /// Converts a Floor Space coordinate (e.g. Navigation Node) to ARCore World Space

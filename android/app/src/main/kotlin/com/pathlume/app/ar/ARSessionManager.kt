@@ -17,12 +17,15 @@ class ARSessionManager(private val context: Context) {
     var arSession: Session? = null
         private set
 
+    private var userRequestedInstall = true
+
     fun createSession(): Session? {
         return try {
             if (context is Activity) {
-                var userRequestedInstall = true
                 when (ArCoreApk.getInstance().requestInstall(context, userRequestedInstall)) {
                     ArCoreApk.InstallStatus.INSTALL_REQUESTED -> {
+                        // Ask once; the next call reports whether it was installed.
+                        userRequestedInstall = false
                         Log.i(TAG, "PATHLUME_AR INSTALL_REQUESTED")
                         return null
                     }
@@ -53,7 +56,8 @@ class ARSessionManager(private val context: Context) {
             val config = Config(session).apply {
                 focusMode = Config.FocusMode.AUTO
                 updateMode = Config.UpdateMode.LATEST_CAMERA_IMAGE
-                lightEstimationMode = Config.LightEstimationMode.AMBIENT_INTENSITY
+                lightEstimationMode = Config.LightEstimationMode.DISABLED
+                planeFindingMode = Config.PlaneFindingMode.HORIZONTAL
             }
             session.configure(config)
             Log.i(TAG, "PATHLUME_AR CAMERA_FOCUS_CONFIGURED focusMode=AUTO")
@@ -62,6 +66,7 @@ class ARSessionManager(private val context: Context) {
         } catch (t: Throwable) {
             Log.e(TAG, "PATHLUME_AR SESSION_CREATE_FAILED", t)
             arSession = null
+            userRequestedInstall = true
             null
         }
     }

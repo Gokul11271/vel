@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:developer' as developer;
 import '../../models/ar_pose.dart';
+import '../../models/coordinate_transform.dart';
 import '../../models/destination.dart';
 import '../../models/localization_state.dart';
 import '../../models/navigation_graph.dart';
@@ -35,7 +36,9 @@ class NavigationService {
   NavigationState _navigationState = NavigationState.idle;
   int _currentWaypointIndex = 0;
   TurnInstruction _currentInstruction = TurnInstruction.straight;
+  double? _distanceToTurnMeters;
   double _distanceRemainingMeters = 0.0;
+  CoordinateTransform? _renderedTransform;
   int _arrivalCounter = 0;
 
   int _lastRecalculationTimestamp = 0;
@@ -100,8 +103,10 @@ class NavigationService {
       return false;
     }
 
-    final rawUserFloorPos = _localizationService.currentSession?.currentFloorPosition ?? const Vector3D();
-    final userFloorPos = _poseFilter.filterPosition(rawUserFloorPos);
+    // Before alignment the visitor is standing at the start poster.
+    final userFloorPos = _localizationService.currentSession?.currentFloorPosition ??
+        (await _repository.getFloorById(buildingId, floorId))?.origin?.position ??
+        const Vector3D();
 
     final startNode = _findNearestNode(userFloorPos, _activeGraph!.nodes);
 
@@ -148,16 +153,21 @@ class NavigationService {
     if (_navigationState != NavigationState.navigating &&
         _navigationState != NavigationState.offRoute &&
         _navigationState != NavigationState.relocalizing) {
-      _currentSession = locSession;
-      _sessionController.add(locSession);
+      _notifyUpdate();
       return;
     }
 
     // Check tracking state gating
-    if (locSession.localizationState == LocalizationState.lost) {
+    final transform = locSession.transform;
+    if (transform == null || locSession.localizationState == LocalizationState.lost) {
       if (_navigationState != NavigationState.relocalizing) {
         _log('ARCore tracking lost — transitioning to RELOCALIZING state');
         _navigationState = NavigationState.relocalizing;
+      }
+      if (transform == null && _renderedTransform != null) {
+        // The old alignment is gone, so the arrows on screen are wrong.
+        _renderedTransform = null;
+        _arService.clearNavigationRoute();
       }
       _notifyUpdate();
       return;
@@ -167,6 +177,13 @@ class NavigationService {
     }
 
     final rawUserFloorPos = locSession.currentFloorPosition ?? const Vector3D();
+    if (!identical(transform, _renderedTransform)) {
+      // New alignment: the position jumped and the drawn route is out of date.
+      _renderedTransform = transform;
+      _poseFilter.reset();
+      _offRouteDetector.reset();
+      _recalculateRoute(rawUserFloorPos, force: true);
+    }
     final userFloorPos = _poseFilter.filterPosition(rawUserFloorPos);
 
     final route = _activeRoute;
@@ -182,6 +199,7 @@ class NavigationService {
       _currentWaypointIndex = progress.currentWaypointIndex;
       _distanceRemainingMeters = progress.distanceRemainingMeters;
       _currentInstruction = progress.currentInstruction;
+      _distanceToTurnMeters = progress.distanceToTurnMeters;
 
       // 2. Off-route detection with hysteresis
       final isOff = _offRouteDetector.isOffRoute(
@@ -197,12 +215,15 @@ class NavigationService {
           _navigationState = NavigationState.offRoute;
         }
         _recalculateRoute(userFloorPos);
+        _notifyUpdate();
         return;
+      } else if (_navigationState == NavigationState.offRoute) {
+        _navigationState = NavigationState.navigating;
       }
 
       // 3. Arrival detection
       final destNodePos = route.pathNodes.last.position;
-      final distToDest = userFloorPos.distanceTo(destNodePos);
+      final distToDest = userFloorPos.horizontalDistanceTo(destNodePos);
       if (distToDest < 1.5) {
         _arrivalCounter++;
         if (_arrivalCounter >= 3 && _navigationState != NavigationState.arrived) {
@@ -218,9 +239,9 @@ class NavigationService {
     _notifyUpdate();
   }
 
-  Future<void> _recalculateRoute(Vector3D userFloorPos) async {
+  Future<void> _recalculateRoute(Vector3D userFloorPos, {bool force = false}) async {
     final now = DateTime.now().millisecondsSinceEpoch;
-    if (now - _lastRecalculationTimestamp < minRecalculationIntervalMs) {
+    if (!force && now - _lastRecalculationTimestamp < minRecalculationIntervalMs) {
       // Throttle recalculation to prevent CPU / A* spamming
       return;
     }
@@ -242,8 +263,7 @@ class NavigationService {
     if (newRoute != null) {
       _activeRoute = newRoute;
       _currentWaypointIndex = 0;
-      _offRouteDetector.reset();
-      _navigationState = NavigationState.navigating;
+      // Off-route status is kept until the user is actually back near the path.
       _log('Recalculation complete. New route nodes: ${newRoute.pathNodes.length}');
       await _updateNativeARRendering();
     }
@@ -253,32 +273,28 @@ class NavigationService {
     final transform = _localizationService.currentSession?.transform;
     final route = _activeRoute;
 
+    _renderedTransform = transform;
+
     if (transform == null || route == null || route.pathNodes.isEmpty) {
       await _arService.clearNavigationRoute();
       return;
     }
 
-    // Convert route floor positions to AR World Space coordinates with slight floor height offset (+0.05m)
-    final arWorldPoints = route.pathNodes.map((node) {
-      final floorPosWithHeight = Vector3D(x: node.position.x, y: node.position.y + 0.05, z: node.position.z);
-      return transform.transformFloorToAR(floorPosWithHeight);
-    }).toList();
+    // Nodes were recorded at phone height. The native renderer ignores y and
+    // draws on the floor it detects.
+    final arWorldPoints =
+        route.pathNodes.map((node) => transform.transformFloorToAR(node.position)).toList();
 
-    final destFloorPos = route.pathNodes.last.position;
-    final destWorldPos = transform.transformFloorToAR(
-      Vector3D(x: destFloorPos.x, y: destFloorPos.y + 0.05, z: destFloorPos.z),
-    );
-
-    await _arService.updateNavigationRoute(arWorldPoints, destWorldPos);
+    await _arService.updateNavigationRoute(arWorldPoints, arWorldPoints.last);
   }
 
   NavigationNode? _findNearestNode(Vector3D userPos, List<NavigationNode> nodes) {
     if (nodes.isEmpty) return null;
     NavigationNode nearest = nodes.first;
-    double minDist = userPos.distanceTo(nearest.position);
+    double minDist = userPos.horizontalDistanceTo(nearest.position);
 
     for (final node in nodes) {
-      final dist = userPos.distanceTo(node.position);
+      final dist = userPos.horizontalDistanceTo(node.position);
       if (dist < minDist) {
         minDist = dist;
         nearest = node;
@@ -295,6 +311,8 @@ class NavigationService {
     _currentWaypointIndex = 0;
     _distanceRemainingMeters = 0.0;
     _currentInstruction = TurnInstruction.straight;
+    _distanceToTurnMeters = null;
+    _renderedTransform = null;
     _offRouteDetector.reset();
     _poseFilter.reset();
     _arService.clearNavigationRoute();
@@ -318,6 +336,7 @@ class NavigationService {
       activeRoute: _activeRoute,
       currentWaypointIndex: _currentWaypointIndex,
       nextInstruction: _currentInstruction,
+      distanceToTurnMeters: _distanceToTurnMeters,
       distanceRemainingMeters: _distanceRemainingMeters,
       distanceTraveledMeters: locSession?.distanceTraveledMeters ?? 0.0,
       timestamp: DateTime.now().millisecondsSinceEpoch,

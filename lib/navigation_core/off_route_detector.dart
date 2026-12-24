@@ -1,4 +1,3 @@
-import 'dart:math';
 import '../models/ar_pose.dart';
 import '../models/route.dart';
 
@@ -25,12 +24,12 @@ class OffRouteDetector {
     double minDistance = double.infinity;
 
     if (activeRoute.pathNodes.length == 1) {
-      minDistance = currentFloorPosition.distanceTo(activeRoute.pathNodes.first.position);
+      minDistance = currentFloorPosition.horizontalDistanceTo(activeRoute.pathNodes.first.position);
     } else {
       for (int i = 0; i < activeRoute.pathNodes.length - 1; i++) {
         final a = activeRoute.pathNodes[i].position;
         final b = activeRoute.pathNodes[i + 1].position;
-        final dist = _distanceToSegment(currentFloorPosition, a, b);
+        final dist = horizontalDistanceToSegment(currentFloorPosition, a, b);
         if (dist < minDistance) {
           minDistance = dist;
         }
@@ -65,27 +64,14 @@ class OffRouteDetector {
     _currentlyOffRoute = false;
   }
 
-  /// Calculates perpendicular distance from point P to line segment AB
-  static double _distanceToSegment(Vector3D p, Vector3D a, Vector3D b) {
+  /// Horizontal distance from point P to line segment AB
+  static double horizontalDistanceToSegment(Vector3D p, Vector3D a, Vector3D b) {
     final abX = b.x - a.x;
-    final abY = b.y - a.y;
     final abZ = b.z - a.z;
+    final abLenSq = abX * abX + abZ * abZ;
+    if (abLenSq == 0.0) return p.horizontalDistanceTo(a);
 
-    final abLenSq = abX * abX + abY * abY + abZ * abZ;
-    if (abLenSq == 0.0) return p.distanceTo(a);
-
-    final apX = p.x - a.x;
-    final apY = p.y - a.y;
-    final apZ = p.z - a.z;
-
-    double t = (apX * abX + apY * abY + apZ * abZ) / abLenSq;
-    t = max(0.0, min(1.0, t));
-
-    final closestX = a.x + t * abX;
-    final closestY = a.y + t * abY;
-    final closestZ = a.z + t * abZ;
-
-    final closest = Vector3D(x: closestX, y: closestY, z: closestZ);
-    return p.distanceTo(closest);
+    final t = (((p.x - a.x) * abX + (p.z - a.z) * abZ) / abLenSq).clamp(0.0, 1.0);
+    return p.horizontalDistanceTo(Vector3D(x: a.x + t * abX, z: a.z + t * abZ));
   }
 }

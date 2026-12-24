@@ -48,10 +48,10 @@ class DriftMonitor {
     LocalizationConfidence confidence = LocalizationConfidence.high;
     if (isLost) {
       confidence = LocalizationConfidence.unknown;
-    } else if (isDegraded || durationSec > 300 || _distanceTraveled > 50) {
-      confidence = LocalizationConfidence.medium;
     } else if (durationSec > 900 || _distanceTraveled > 200) {
       confidence = LocalizationConfidence.low;
+    } else if (isDegraded || durationSec > 300 || _distanceTraveled > 50) {
+      confidence = LocalizationConfidence.medium;
     }
 
     return DriftStatus(

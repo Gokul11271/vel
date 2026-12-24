@@ -19,4 +19,6 @@ abstract class ARService {
 
   Stream<ARTrackingState> get trackingStateStream;
   Stream<ARPose> get poseStream;
+
+  void dispose();
 }

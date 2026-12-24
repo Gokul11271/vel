@@ -1,8 +1,8 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import '../../models/ar_pose.dart';
 import '../../models/ar_tracking_state.dart';
 import '../../models/floor.dart';
-import '../../models/floor_origin.dart';
 import '../../models/localization_state.dart';
 import '../../models/navigation_session.dart';
 import '../../models/qr_detection.dart';
@@ -29,6 +29,14 @@ class LocalizationService {
   Floor? _activeFloor;
 
   NavigationSession? _currentSession;
+  ARPose? _latestPose;
+  String? _errorMessage;
+
+  /// Bumped on every restart or reset so that an interrupted start cannot
+  /// change the state of the one that replaced it.
+  int _generation = 0;
+
+  final ValueNotifier<bool> _canAlign = ValueNotifier<bool>(false);
 
   StreamSubscription<ARPose>? _poseSub;
   StreamSubscription<ARTrackingState>? _trackingSub;
@@ -50,6 +58,10 @@ class LocalizationService {
   LocalizationState get state => _state;
   LocalizationConfidence get confidence => _confidence;
   NavigationSession? get currentSession => _currentSession;
+  String? get errorMessage => _errorMessage;
+
+  /// True while waiting for alignment with a tracked, roughly upright phone.
+  ValueListenable<bool> get canAlign => _canAlign;
   CoordinateAlignmentEngine get alignmentEngine => _alignmentEngine;
 
   Stream<NavigationSession> get sessionStream => _sessionController.stream;
@@ -60,160 +72,213 @@ class LocalizationService {
     required String floorId,
     QRPayload? payload,
   }) async {
+    final generation = ++_generation;
     _targetBuildingId = buildingId;
     _targetFloorId = floorId;
-    _activeFloor = await _repository.getFloorById(buildingId, floorId);
+    _errorMessage = null;
+    _latestPose = null;
+    _currentSession = null;
+    _alignmentEngine.reset();
+    _driftMonitor.reset();
 
+    final floor = await _repository.getFloorById(buildingId, floorId);
+    if (generation != _generation) return;
+    _activeFloor = floor;
     _updateState(LocalizationState.scanningQr);
 
+    // Listen before AR starts so that no early pose is missed.
+    _subscribeToAR();
     _qrSub?.cancel();
-    _qrSub = _qrProvider.qrDetectionStream.listen((detection) {
-      _processQRDetection(detection);
-    });
+    _qrSub = _qrProvider.qrDetectionStream.listen(_processQRDetection);
 
-    _qrProvider.startScanning();
+    await _qrProvider.startScanning();
 
     if (payload != null) {
       final detection = await _qrProvider.parseRawString(payload.serialize());
-      if (detection != null) {
+      if (detection != null && generation == _generation) {
         await _processQRDetection(detection);
       }
     }
+  }
+
+  void _subscribeToAR() {
+    _poseSub?.cancel();
+    _trackingSub?.cancel();
+    _poseSub = _arService.poseStream.listen(_onARPoseUpdate);
+    _trackingSub = _arService.trackingStateStream.listen((trackingState) {
+      if (trackingState != ARTrackingState.tracking) _onTrackingInterrupted();
+    });
   }
 
   Future<void> _processQRDetection(QRDetection detection) async {
     if (_state != LocalizationState.scanningQr && _state != LocalizationState.waitingForQrPose) return;
 
     if (!detection.isValidPayload || detection.payload == null) {
-      _updateState(LocalizationState.error);
+      _fail('This QR code is not a PathLume start code.');
       return;
     }
 
     final payload = detection.payload!;
     if (payload.buildingId != _targetBuildingId || payload.floorId != _targetFloorId) {
-      _updateState(LocalizationState.error);
+      _fail('This QR code belongs to a different building or floor.');
+      return;
+    }
+
+    if (_activeFloor?.origin == null) {
+      _fail('This floor has no saved starting point. Register the floor again.');
       return;
     }
 
     if (_state == LocalizationState.scanningQr) {
+      final generation = _generation;
       _updateState(LocalizationState.qrDetected);
       _updateState(LocalizationState.validatingQr);
       await _qrProvider.stopScanning();
+      if (generation != _generation) return;
 
       _updateState(LocalizationState.initializingAr);
       final arSuccess = await _arService.startARSession();
+      if (generation != _generation) return;
 
       if (!arSuccess) {
-        _updateState(LocalizationState.error);
+        _fail('The AR camera could not be started.');
         return;
       }
+      _updateState(LocalizationState.waitingForQrPose);
     }
 
-    final initialPose = detection.pose ?? const ARPose(position: Vector3D(x: 0, y: 0, z: 0));
+    // The scanner reads the code but not where it is. Never invent a position:
+    // without one, wait for the user to confirm they are at the start poster.
+    final qrPose = detection.pose;
+    if (qrPose != null) _alignTo(qrPose);
+  }
+
+  /// Explicitly submit a QR pose update (e.g. from native ARCore tracking)
+  Future<void> submitQRPoseUpdate(QRDetection detection) => _processQRDetection(detection);
+
+  /// Align the map to the current camera pose. Call this when the user confirms
+  /// they stand at the start poster, facing it, with the phone upright.
+  bool confirmAlignment() {
+    final pose = _latestPose;
+    if (!_canAlign.value || pose == null) return false;
+    return _alignTo(pose);
+  }
+
+  bool _alignTo(ARPose pose) {
+    final origin = _activeFloor?.origin;
+    if (origin == null) return false;
 
     _updateState(LocalizationState.qrPoseAcquired);
     _updateState(LocalizationState.calculatingAlignment);
-
-    final origin = _activeFloor?.origin ?? FloorOrigin(
-      originId: payload.originId,
-      floorId: payload.floorId,
-      position: const Vector3D(x: 0, y: 0, z: 0),
-      rotation: const Quaternion4D(),
-      qrCodePayload: payload.serialize(),
-      createdAt: DateTime.now(),
-    );
-
     final transform = _alignmentEngine.computeAlignmentTransform(
       registeredOrigin: origin,
-      currentARWorldPose: initialPose,
+      currentARWorldPose: pose,
     );
+    if (transform == null) {
+      if (origin.rotation.headingRadians == null) {
+        _fail('The saved starting direction is not usable. Register the floor again.');
+      } else {
+        _updateState(LocalizationState.waitingForQrPose);
+      }
+      return false;
+    }
 
     _updateState(LocalizationState.alignmentValidated);
-
     _driftMonitor.startMonitoring();
     _updateState(LocalizationState.localized);
-
-    _setupARSubscriptions(transform);
-  }
-
-  /// Explicitly submit a QR pose update (e.g. from native ARCore tracking or relocalization scan)
-  Future<void> submitQRPoseUpdate(QRDetection detection) async {
-    if (_state == LocalizationState.waitingForQrPose || _state == LocalizationState.scanningQr) {
-      await _processQRDetection(detection);
-    }
-  }
-
-
-  void _setupARSubscriptions(dynamic transform) {
-    _poseSub?.cancel();
-    _trackingSub?.cancel();
-
-    _poseSub = _arService.poseStream.listen((arPose) {
-      _onARPoseUpdate(arPose);
-    });
-
-    _trackingSub = _arService.trackingStateStream.listen((trackingState) {
-      if (trackingState == ARTrackingState.stopped || trackingState == ARTrackingState.error) {
-        _updateState(LocalizationState.lost);
-      }
-    });
-
     _updateState(LocalizationState.tracking);
+    _publishPose(_latestPose ?? pose);
+    return true;
   }
+
+  bool get _isAligned =>
+      _state == LocalizationState.tracking ||
+      _state == LocalizationState.degraded ||
+      _state == LocalizationState.lost;
 
   void _onARPoseUpdate(ARPose arPose) {
-    if (_state != LocalizationState.tracking && _state != LocalizationState.degraded) return;
+    if (!arPose.isValid) {
+      _onTrackingInterrupted();
+      return;
+    }
+    _latestPose = arPose;
+    if (_isAligned) {
+      _publishPose(arPose);
+    } else {
+      _refreshCanAlign();
+    }
+  }
 
-    final floorPosition = _alignmentEngine.arWorldToFloor(arPose.position);
+  void _publishPose(ARPose arPose) {
     final drift = _driftMonitor.updatePose(arPose.position, arPose.trackingState);
-
     _confidence = drift.confidence;
 
-    if (drift.isLost) {
-      _updateState(LocalizationState.lost);
-    } else if (drift.isDegraded && _state == LocalizationState.tracking) {
-      _updateState(LocalizationState.degraded);
-    }
+    // ARCore keeps its world coordinates across a short interruption, so a valid
+    // pose is enough to leave the lost state.
+    final next = drift.isDegraded ? LocalizationState.degraded : LocalizationState.tracking;
+    if (_state != next) _updateState(next);
 
-    final userPose = UserWorldPose(
-      position: arPose.position,
-      rotation: arPose.rotation,
-      trackingState: arPose.trackingState,
-      timestamp: DateTime.now().millisecondsSinceEpoch,
-      confidence: _confidence,
+    _publishSession(
+      floorPosition: _alignmentEngine.arWorldToFloor(arPose.position),
+      distanceTraveled: drift.distanceTraveledMeters,
+      worldPose: UserWorldPose(
+        position: arPose.position,
+        rotation: arPose.rotation,
+        trackingState: arPose.trackingState,
+        timestamp: DateTime.now().millisecondsSinceEpoch,
+        confidence: _confidence,
+      ),
     );
+  }
 
+  void _onTrackingInterrupted() {
+    _latestPose = null;
+    _refreshCanAlign();
+    if (!_isAligned || _state == LocalizationState.lost) return;
+
+    _confidence = LocalizationConfidence.unknown;
+    _updateState(LocalizationState.lost);
+    _publishSession(
+      floorPosition: _currentSession?.currentFloorPosition,
+      distanceTraveled: _currentSession?.distanceTraveledMeters ?? 0.0,
+      worldPose: _currentSession?.currentWorldPose,
+    );
+  }
+
+  void _publishSession({
+    Vector3D? floorPosition,
+    UserWorldPose? worldPose,
+    double distanceTraveled = 0.0,
+  }) {
     _currentSession = NavigationSession(
       buildingId: _targetBuildingId ?? '',
       floorId: _targetFloorId ?? '',
       originId: _activeFloor?.origin?.originId ?? '',
       localizationState: _state,
-      currentWorldPose: userPose,
+      currentWorldPose: worldPose,
       currentFloorPosition: floorPosition,
       transform: _alignmentEngine.currentTransform,
       confidence: _confidence,
       timestamp: DateTime.now().millisecondsSinceEpoch,
-      distanceTraveledMeters: drift.distanceTraveledMeters,
+      distanceTraveledMeters: distanceTraveled,
     );
-
     _sessionController.add(_currentSession!);
   }
 
+  /// Drop the current alignment and wait for a new one. The AR session keeps
+  /// running, so the camera is never handed over to another screen.
   Future<void> requestRelocalization() async {
-    _poseSub?.cancel();
-    _trackingSub?.cancel();
+    if (!_isAligned) return;
     _driftMonitor.reset();
     _alignmentEngine.reset();
-
-    if (_targetBuildingId != null && _targetFloorId != null) {
-      await startLocalizationSession(
-        buildingId: _targetBuildingId!,
-        floorId: _targetFloorId!,
-      );
-    }
+    _confidence = LocalizationConfidence.unknown;
+    _updateState(LocalizationState.waitingForQrPose);
+    _publishSession();
+    await _qrProvider.startScanning();
   }
 
   void reset() {
+    _generation++;
     _poseSub?.cancel();
     _trackingSub?.cancel();
     _qrSub?.cancel();
@@ -223,17 +288,32 @@ class LocalizationService {
     _targetFloorId = null;
     _activeFloor = null;
     _currentSession = null;
+    _latestPose = null;
+    _errorMessage = null;
+    _confidence = LocalizationConfidence.unknown;
     _updateState(LocalizationState.idle);
+  }
+
+  void _fail(String message) {
+    _errorMessage = message;
+    _updateState(LocalizationState.error);
+  }
+
+  void _refreshCanAlign() {
+    _canAlign.value = _state == LocalizationState.waitingForQrPose &&
+        _latestPose?.rotation.headingRadians != null;
   }
 
   void _updateState(LocalizationState newState) {
     _state = newState;
     _stateController.add(newState);
+    _refreshCanAlign();
   }
 
   void dispose() {
     reset();
     _sessionController.close();
     _stateController.close();
+    _canAlign.dispose();
   }
 }

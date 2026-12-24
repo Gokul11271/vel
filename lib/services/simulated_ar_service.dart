@@ -146,6 +146,7 @@ class SimulatedARService implements ARService {
     };
   }
 
+  @override
   void dispose() {
     _trackingController.close();
     _poseController.close();

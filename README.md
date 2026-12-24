@@ -4,17 +4,20 @@
 
 ---
 
-## 🚀 Current Project Stage: Phase 4 Complete (Production-Ready Release v1.0.0)
+## Current status
 
-PATHLUME is a fully realized, production-ready indoor AR navigation application built for real physical environments. The current release includes:
-- **Cloud Firestore Backend Integration**: Connected to live project `pathlume-18e66` with offline fallback capabilities.
-- **Graph Validation & Persistent Route Saving**: Complete `NavigationGraph` contract validation prior to database serialization.
-- **`PATHLUME_V1` High-Contrast QR Code Generation & Scanning**: Scannable floor origin anchors for zero-drift spatial localization.
-- **Hardened ARCore Tracking Stability**: Solved multi-node tracking interruptions through thread-safe anchor management and persistent native view lifecycle keying.
-- **Verification Status**: 
-  - `flutter analyze`: **0 Issues (Clean)**
-  - `flutter test`: **69 / 69 Tests Passed (100%)**
-  - Production Build: **Release APK compiled (`app-release.apk` - 66.0 MB)**
+Based on [varunkumar7116/PathLume](https://github.com/varunkumar7116/PathLume), with the position, alignment and floor-arrow code reworked.
+
+- Automated tests cover routing, alignment, the navigation screen and the floor/arrow geometry.
+- **Not yet verified on a phone** since that rework. Follow `docs/physical_ar_validation_checklist.md` before relying on it.
+
+### Known limits
+
+- Android phones with ARCore only.
+- One floor per map; a route cannot change floors.
+- A floor is mapped as one continuous walk, so junctions with side branches are not supported.
+- The visitor aligns the map by facing the start poster. An error of a few degrees grows with distance (about 0.9 m sideways after 10 m at 5 degrees).
+- Release builds are signed with the debug key, and the repository contains no Firestore security rules.
 
 ---
 
@@ -54,7 +57,7 @@ PATHLUME is a fully realized, production-ready indoor AR navigation application 
 
 ### 1. Registration Workflow
 1. **Camera & AR Initialization**: The native `GLSurfaceView` mounts, binding the OES camera texture and starting an authoritative `ARCoreManager` session.
-2. **Origin Anchor (Node 0)**: The user places Node 0 at a designated physical location (e.g., floor entry or pillar with the QR code).
+2. **Origin (Node 0)**: The mapper stands at arm's length from the wall where the start poster will hang, faces it with the phone upright, and adds Node 0. Visitors must later stand and face the same way.
 3. **Multi-Node Mapping**: As the user walks, nodes are created at regular intervals. Specific nodes can be tagged as `TURN`, `DOOR`, or `DESTINATION` (with named labels).
 4. **Graph Validation**: Prior to saving, `GraphValidator` checks:
    - Minimum required nodes and finite coordinates ($x, y, z \in \mathbb{R}$).
@@ -66,9 +69,9 @@ PATHLUME is a fully realized, production-ready indoor AR navigation application 
 ### 2. Navigation Workflow
 1. **QR Scanning & Decoding**: The user opens the Navigation camera and scans the floor's QR code.
 2. **Database Lookup**: The app parses `PATHLUME_V1`, queries Cloud Firestore for the exact `floorId`, and reconstructs the precise 3D `NavigationGraph`.
-3. **Spatial Relocalization**: The origin node coordinate system is aligned with the current ARCore 6DoF camera pose.
+3. **Alignment**: The visitor stands at the start poster, faces it and confirms. The map is turned to match the direction the phone is facing. Pitch and roll are ignored.
 4. **Destination Selection & Routing**: The user selects a target destination. The A* algorithm computes the shortest path along physical waypoints.
-5. **3D OpenGL AR Rendering**: `ARRenderer` draws procedural 3D directional arrows, waypoint spheres, and path lines directly overlaid onto physical space.
+5. **3D OpenGL AR Rendering**: `ARRenderer` finds the floor and draws solid 3D arrows on it about every metre, bending through corners, plus a path strip and a destination marker.
 
 ---
 
@@ -114,7 +117,7 @@ indoor navigation app/
 │       └── repositories/
 │           ├── building_repository.dart   # Abstract repository interface
 │           └── firebase_building_repository.dart # Cloud Firestore implementation
-├── test/                                  # 69 Unit & Widget tests
+├── test/                                  # Unit & widget tests
 └── pubspec.yaml                           # Flutter package manifest
 ```
 

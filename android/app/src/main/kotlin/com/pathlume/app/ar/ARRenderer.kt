@@ -5,7 +5,10 @@ import android.opengl.GLSurfaceView
 import android.opengl.Matrix
 import com.google.ar.core.Anchor
 import com.google.ar.core.Frame
+import com.google.ar.core.Plane
 import com.google.ar.core.Session
+import com.google.ar.core.TrackingState
+import com.google.ar.core.exceptions.SessionPausedException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
@@ -14,12 +17,22 @@ import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 
 class ARRenderer : GLSurfaceView.Renderer {
+    companion object {
+        private const val TAG = "PATHLUME_AR"
+        private const val ARROW_VISIBLE_DISTANCE = 12f
+        private const val RIBBON_WIDTH = 0.12f
+    }
+
+    // The session is used on the GL thread and closed on the main thread.
+    private val sessionLock = Any()
     private var session: Session? = null
+    private val floorEstimator = FloorEstimator()
     private var textureId: Int = -1
     private var isTextureInitialized = false
 
     private val projectionMatrix = FloatArray(16)
     private val viewMatrix = FloatArray(16)
+    private val viewProjectionMatrix = FloatArray(16)
     private val modelMatrix = FloatArray(16)
     private val modelViewProjectionMatrix = FloatArray(16)
 
@@ -55,6 +68,8 @@ class ARRenderer : GLSurfaceView.Renderer {
 
     private lateinit var vertexBuffer: FloatBuffer
     private lateinit var indexBuffer: ShortBuffer
+    private lateinit var arrowTop: FloatBuffer
+    private lateinit var arrowSides: FloatBuffer
 
     // 3D Diamond / Pyramid Beacon Vertices (Height: 0.30m, Width: 0.16m)
     private val beaconVertices = floatArrayOf(
@@ -76,18 +91,17 @@ class ARRenderer : GLSurfaceView.Renderer {
         5, 2, 1,  5, 3, 2,  5, 4, 3,  5, 1, 4
     )
 
+    @Volatile
     var activeAnchors: List<Anchor> = emptyList()
     var onFrameUpdateListener: ((Frame, Session) -> Unit)? = null
 
+    /** Attach a session, or null to detach. Once this returns, the old one can be closed. */
     fun setSession(arSession: Session?) {
-        this.session = arSession
-        if (isTextureInitialized && textureId != -1 && arSession != null) {
-            try {
-                arSession.setCameraTextureName(textureId)
-                android.util.Log.i("PATHLUME_AR", "PATHLUME_AR setCameraTextureName applied in setSession textureId=$textureId")
-            } catch (t: Throwable) {
-                android.util.Log.e("PATHLUME_AR", "Failed to setCameraTextureName in setSession", t)
-            }
+        synchronized(sessionLock) {
+            session = arSession
+            floorEstimator.reset()
+            // A new session knows nothing about the display yet.
+            lastDisplayRotation = -1
         }
     }
 
@@ -105,8 +119,6 @@ class ARRenderer : GLSurfaceView.Renderer {
         GLES20.glTexParameteri(36197, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
         GLES20.glTexParameteri(36197, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
         isTextureInitialized = true
-
-        session?.setCameraTextureName(textureId)
 
         // Camera Background Quad Buffers
         quadVertexBuffer = ByteBuffer.allocateDirect(quadVertices.size * 4)
@@ -167,6 +179,9 @@ class ARRenderer : GLSurfaceView.Renderer {
             .put(beaconIndices)
         indexBuffer.position(0)
 
+        arrowTop = floatBuffer(ArrowMesh.top)
+        arrowSides = floatBuffer(ArrowMesh.sides)
+
         // 3D Overlay Shaders
         val vertexShaderCode = """
             uniform mat4 uMVPMatrix;
@@ -192,6 +207,9 @@ class ARRenderer : GLSurfaceView.Renderer {
             GLES20.glAttachShader(it, fragmentShader)
             GLES20.glLinkProgram(it)
         }
+        positionHandle = GLES20.glGetAttribLocation(programHandle, "vPosition")
+        colorHandle = GLES20.glGetUniformLocation(programHandle, "vColor")
+        mvpMatrixHandle = GLES20.glGetUniformLocation(programHandle, "uMVPMatrix")
     }
 
     private var surfaceWidth = 0
@@ -204,27 +222,24 @@ class ARRenderer : GLSurfaceView.Renderer {
         surfaceWidth = width
         surfaceHeight = height
         GLES20.glViewport(0, 0, width, height)
-        val rotation = displayRotationSupplier?.invoke() ?: 0
-        session?.setDisplayGeometry(rotation, width, height)
-        lastDisplayRotation = rotation
-        lastDisplayWidth = width
-        lastDisplayHeight = height
     }
 
     private var frameCount = 0L
-    private var lastLoggedAnchorCount = -1
 
     override fun onDrawFrame(gl: GL10?) {
+        synchronized(sessionLock) { drawFrame() }
+    }
+
+    private fun drawFrame() {
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
         frameCount++
 
-        val currentSession = session ?: return
-        if (!isTextureInitialized) return
+        val currentSession = session
+        if (currentSession == null || !isTextureInitialized || surfaceWidth == 0 || surfaceHeight == 0) return
 
         try {
             val rotation = displayRotationSupplier?.invoke() ?: 0
-            if (surfaceWidth > 0 && surfaceHeight > 0 &&
-                (rotation != lastDisplayRotation || surfaceWidth != lastDisplayWidth || surfaceHeight != lastDisplayHeight)) {
+            if (rotation != lastDisplayRotation || surfaceWidth != lastDisplayWidth || surfaceHeight != lastDisplayHeight) {
                 currentSession.setDisplayGeometry(rotation, surfaceWidth, surfaceHeight)
                 lastDisplayRotation = rotation
                 lastDisplayWidth = surfaceWidth
@@ -234,63 +249,71 @@ class ARRenderer : GLSurfaceView.Renderer {
             val frame = currentSession.update()
 
             onFrameUpdateListener?.invoke(frame, currentSession)
+            if (frame.timestamp != 0L) drawCameraBackground(frame)
 
-            // Render live camera background feed
-            drawCameraBackground(frame)
-
-            try {
-                val camera = frame.camera
-                if (camera.trackingState == com.google.ar.core.TrackingState.TRACKING || camera.trackingState == com.google.ar.core.TrackingState.PAUSED) {
-                    camera.getProjectionMatrix(projectionMatrix, 0, 0.1f, 100.0f)
-                    camera.getViewMatrix(viewMatrix, 0)
-
-                    val anchors = ArrayList(activeAnchors)
-                    if (anchors.size != lastLoggedAnchorCount) {
-                        lastLoggedAnchorCount = anchors.size
-                        android.util.Log.i("PATHLUME_AR", "PATHLUME_AR RENDERER_ANCHOR_UPDATED count=${anchors.size} tracking=${camera.trackingState.name}")
-                    }
-
-                    val anchorPositions = mutableListOf<FloatArray>()
-
-                    // Render active spatial anchors (3D Diamond Beacons)
-                    for (anchor in anchors) {
-                        if (anchor.trackingState != com.google.ar.core.TrackingState.STOPPED) {
-                            val pose = anchor.pose
-                            pose.toMatrix(modelMatrix, 0)
-                            anchorPositions.add(floatArrayOf(pose.tx(), pose.ty(), pose.tz()))
-
-                            Matrix.multiplyMM(modelViewProjectionMatrix, 0, viewMatrix, 0, modelMatrix, 0)
-                            Matrix.multiplyMM(modelViewProjectionMatrix, 0, projectionMatrix, 0, modelViewProjectionMatrix, 0)
-
-                            drawBeaconNode(modelViewProjectionMatrix, pose.tx(), pose.ty(), pose.tz())
-                        }
-                    }
-
-                    // Render broad 3D board line ribbon connecting consecutive anchors
-                    if (anchorPositions.size >= 2) {
-                        drawBroadPathRibbon(anchorPositions, floatArrayOf(0.0f, 1.0f, 0.5f, 0.9f))
-                    }
-
-                    // Render 3D Active Navigation Route (Broad Ribbon Path + Directional Arrows + Destination Marker)
-                    val routeSnapshot = navigationRoutePoints
-                    val destSnapshot = destinationPoint
-                    if (routeSnapshot.size >= 2) {
-                        drawBroadPathRibbon(routeSnapshot, floatArrayOf(0.0f, 0.9f, 1.0f, 0.95f))
-                        drawDirectionalArrows(routeSnapshot)
-                    }
-                    destSnapshot?.let { dest ->
-                        drawDestinationMarker(dest)
-                    }
-                }
-            } catch (renderError: Exception) {
-                android.util.Log.e("PATHLUME_AR", "PATHLUME_AR 3D_OBJECT_RENDER_ERROR frame=$frameCount", renderError)
-            }
+            // Without tracking the camera pose is stale, so anything drawn would
+            // stick to the screen instead of the floor.
+            if (frame.camera.trackingState == TrackingState.TRACKING) drawScene(frame, currentSession)
+        } catch (e: SessionPausedException) {
+            // Expected while the session is starting or the app is in the background.
         } catch (e: Exception) {
-            android.util.Log.e("PATHLUME_AR", "PATHLUME_AR FRAME_UPDATE_ERROR frame=$frameCount", e)
+            android.util.Log.e(TAG, "PATHLUME_AR FRAME_UPDATE_ERROR frame=$frameCount", e)
         } finally {
-            // Restore depth testing & default GL state safety after frame completion
             GLES20.glDepthMask(true)
             GLES20.glEnable(GLES20.GL_DEPTH_TEST)
+        }
+    }
+
+    private fun drawScene(frame: Frame, currentSession: Session) {
+        val camera = frame.camera
+        camera.getProjectionMatrix(projectionMatrix, 0, 0.1f, 100.0f)
+        camera.getViewMatrix(viewMatrix, 0)
+        Matrix.multiplyMM(viewProjectionMatrix, 0, projectionMatrix, 0, viewMatrix, 0)
+
+        val cameraPose = camera.pose
+        val planes = currentSession.getAllTrackables(Plane::class.java)
+            .filter {
+                it.trackingState == TrackingState.TRACKING && it.subsumedBy == null &&
+                    it.type == Plane.Type.HORIZONTAL_UPWARD_FACING
+            }
+            .map { PlaneSample(it.centerPose.ty(), it.extentX * it.extentZ) }
+        val floorY = floorEstimator.update(cameraPose.ty(), planes)
+
+        for (anchor in activeAnchors) {
+            if (anchor.trackingState != TrackingState.TRACKING) continue
+            // Nodes are recorded at phone height; show them just above the floor.
+            Matrix.setIdentityM(modelMatrix, 0)
+            Matrix.translateM(modelMatrix, 0, anchor.pose.tx(), floorY + 0.2f, anchor.pose.tz())
+            drawBeacon(0.0f, 0.95f, 1.0f)
+        }
+
+        val route = routeGeometry ?: return
+        if (route.ribbonVertexCount > 0) {
+            GLES20.glEnable(GLES20.GL_BLEND)
+            GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+            Matrix.setIdentityM(modelMatrix, 0)
+            Matrix.translateM(modelMatrix, 0, 0f, floorY + 0.01f, 0f)
+            drawTriangles(route.ribbon, route.ribbonVertexCount, 0.0f, 0.75f, 1.0f, 0.45f)
+            GLES20.glDisable(GLES20.GL_BLEND)
+        }
+
+        for (arrow in route.arrows) {
+            val dx = arrow.x - cameraPose.tx()
+            val dz = arrow.z - cameraPose.tz()
+            if (dx * dx + dz * dz > ARROW_VISIBLE_DISTANCE * ARROW_VISIBLE_DISTANCE) continue
+            Matrix.setIdentityM(modelMatrix, 0)
+            Matrix.translateM(modelMatrix, 0, arrow.x, floorY + 0.03f, arrow.z)
+            Matrix.rotateM(modelMatrix, 0, arrow.yawDegrees, 0f, 1f, 0f)
+            // Darker sides make the arrow read as a solid object.
+            drawTriangles(arrowSides, ArrowMesh.sides.size / 3, 0.0f, 0.35f, 0.55f, 1.0f)
+            drawTriangles(arrowTop, ArrowMesh.top.size / 3, 0.0f, 0.95f, 1.0f, 1.0f)
+        }
+
+        route.destination?.let { dest ->
+            Matrix.setIdentityM(modelMatrix, 0)
+            Matrix.translateM(modelMatrix, 0, dest[0], floorY + 0.6f, dest[2])
+            Matrix.scaleM(modelMatrix, 0, 2f, 2f, 2f)
+            drawBeacon(1.0f, 0.84f, 0.0f)
         }
     }
 
@@ -325,159 +348,53 @@ class ARRenderer : GLSurfaceView.Renderer {
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
     }
 
-    private fun drawBeaconNode(mvpMatrix: FloatArray, tx: Float, ty: Float, tz: Float) {
-        GLES20.glUseProgram(programHandle)
+    /** Draw with [modelMatrix] applied. */
+    private fun drawTriangles(vertices: FloatBuffer, vertexCount: Int, r: Float, g: Float, b: Float, a: Float) {
+        bindOverlay(vertices, r, g, b, a)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, vertexCount)
+        GLES20.glDisableVertexAttribArray(positionHandle)
+    }
 
-        positionHandle = GLES20.glGetAttribLocation(programHandle, "vPosition")
-        GLES20.glEnableVertexAttribArray(positionHandle)
-        GLES20.glVertexAttribPointer(positionHandle, 3, GLES20.GL_FLOAT, false, 12, vertexBuffer)
-
-        colorHandle = GLES20.glGetUniformLocation(programHandle, "vColor")
-        // Vibrant Cyan / Aqua 3D Diamond Node Color
-        GLES20.glUniform4f(colorHandle, 0.0f, 0.95f, 1.0f, 1.0f)
-
-        mvpMatrixHandle = GLES20.glGetUniformLocation(programHandle, "uMVPMatrix")
-        GLES20.glUniformMatrix4fv(mvpMatrixHandle, 1, false, mvpMatrix, 0)
-
+    private fun drawBeacon(r: Float, g: Float, b: Float) {
+        bindOverlay(vertexBuffer, r, g, b, 1f)
         GLES20.glDrawElements(GLES20.GL_TRIANGLES, beaconIndices.size, GLES20.GL_UNSIGNED_SHORT, indexBuffer)
-
         GLES20.glDisableVertexAttribArray(positionHandle)
     }
 
-    private fun drawBroadPathRibbon(positions: List<FloatArray>, rgbaColor: FloatArray) {
-        if (positions.size < 2) return
-
-        // Generate broad 3D quad ribbon geometry (width = 0.20m = 20cm broad board line)
-        val ribbonWidth = 0.20f
-        val halfWidth = ribbonWidth / 2.0f
-
-        val quadCoords = mutableListOf<Float>()
-
-        for (i in 0 until positions.size - 1) {
-            val p1 = positions[i]
-            val p2 = positions[i + 1]
-
-            val dx = p2[0] - p1[0]
-            val dz = p2[2] - p1[2]
-            val len = Math.sqrt((dx * dx + dz * dz).toDouble()).toFloat()
-
-            val nx = if (len > 0.001f) (-dz / len) * halfWidth else halfWidth
-            val nz = if (len > 0.001f) (dx / len) * halfWidth else 0f
-
-            val y1 = p1[1]
-            val y2 = p2[1]
-
-            // First triangle (V0, V1, V2)
-            quadCoords.add(p1[0] + nx); quadCoords.add(y1); quadCoords.add(p1[2] + nz)
-            quadCoords.add(p1[0] - nx); quadCoords.add(y1); quadCoords.add(p1[2] - nz)
-            quadCoords.add(p2[0] + nx); quadCoords.add(y2); quadCoords.add(p2[2] + nz)
-
-            // Second triangle (V1, V3, V2)
-            quadCoords.add(p1[0] - nx); quadCoords.add(y1); quadCoords.add(p1[2] - nz)
-            quadCoords.add(p2[0] - nx); quadCoords.add(y2); quadCoords.add(p2[2] - nz)
-            quadCoords.add(p2[0] + nx); quadCoords.add(y2); quadCoords.add(p2[2] + nz)
-        }
-
-        val ribbonBuffer = ByteBuffer.allocateDirect(quadCoords.size * 4)
-            .order(ByteOrder.nativeOrder())
-            .asFloatBuffer()
-        for (f in quadCoords) {
-            ribbonBuffer.put(f)
-        }
-        ribbonBuffer.position(0)
-
-        val vpMatrix = FloatArray(16)
-        Matrix.multiplyMM(vpMatrix, 0, projectionMatrix, 0, viewMatrix, 0)
-
-        GLES20.glDisable(GLES20.GL_CULL_FACE)
-        GLES20.glEnable(GLES20.GL_BLEND)
-        GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
-
+    private fun bindOverlay(vertices: FloatBuffer, r: Float, g: Float, b: Float, a: Float) {
+        Matrix.multiplyMM(modelViewProjectionMatrix, 0, viewProjectionMatrix, 0, modelMatrix, 0)
         GLES20.glUseProgram(programHandle)
-
-        positionHandle = GLES20.glGetAttribLocation(programHandle, "vPosition")
         GLES20.glEnableVertexAttribArray(positionHandle)
-        GLES20.glVertexAttribPointer(positionHandle, 3, GLES20.GL_FLOAT, false, 12, ribbonBuffer)
-
-        colorHandle = GLES20.glGetUniformLocation(programHandle, "vColor")
-        GLES20.glUniform4fv(colorHandle, 1, rgbaColor, 0)
-
-        mvpMatrixHandle = GLES20.glGetUniformLocation(programHandle, "uMVPMatrix")
-        GLES20.glUniformMatrix4fv(mvpMatrixHandle, 1, false, vpMatrix, 0)
-
-        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, quadCoords.size / 3)
-
-        GLES20.glDisableVertexAttribArray(positionHandle)
+        GLES20.glVertexAttribPointer(positionHandle, 3, GLES20.GL_FLOAT, false, 12, vertices)
+        GLES20.glUniform4f(colorHandle, r, g, b, a)
+        GLES20.glUniformMatrix4fv(mvpMatrixHandle, 1, false, modelViewProjectionMatrix, 0)
     }
 
-    @Volatile
-    var navigationRoutePoints: List<FloatArray> = emptyList()
-    @Volatile
-    var destinationPoint: FloatArray? = null
+    private class RouteGeometry(
+        val ribbon: FloatBuffer,
+        val ribbonVertexCount: Int,
+        val arrows: List<FloorArrow>,
+        val destination: FloatArray?
+    )
 
+    @Volatile
+    private var routeGeometry: RouteGeometry? = null
+
+    /** Builds the geometry once here rather than on every frame. */
     fun setNavigationRoute(points: List<FloatArray>, dest: FloatArray?) {
-        this.navigationRoutePoints = points
-        this.destinationPoint = dest
+        val ribbon = RouteLayout.ribbon(points, RIBBON_WIDTH)
+        routeGeometry = RouteGeometry(floatBuffer(ribbon), ribbon.size / 3, RouteLayout.arrows(points), dest)
     }
 
     fun clearNavigationRoute() {
-        this.navigationRoutePoints = emptyList()
-        this.destinationPoint = null
+        routeGeometry = null
     }
 
-    private fun drawDirectionalArrows(positions: List<FloatArray>) {
-        for (i in 0 until positions.size - 1) {
-            val p1 = positions[i]
-            val p2 = positions[i + 1]
-
-            val dx = p2[0] - p1[0]
-            val dy = p2[1] - p1[1]
-            val dz = p2[2] - p1[2]
-            val dist = Math.sqrt((dx * dx + dy * dy + dz * dz).toDouble()).toFloat()
-
-            if (dist < 0.1f) continue
-
-            val midX = p1[0] + dx * 0.5f
-            val midY = p1[1] + dy * 0.5f
-            val midZ = p1[2] + dz * 0.5f
-
-            Matrix.setIdentityM(modelMatrix, 0)
-            Matrix.translateM(modelMatrix, 0, midX, midY, midZ)
-
-            val angleDeg = Math.toDegrees(Math.atan2(dx.toDouble(), dz.toDouble())).toFloat()
-            Matrix.rotateM(modelMatrix, 0, angleDeg, 0f, 1f, 0f)
-
-            Matrix.multiplyMM(modelViewProjectionMatrix, 0, viewMatrix, 0, modelMatrix, 0)
-            Matrix.multiplyMM(modelViewProjectionMatrix, 0, projectionMatrix, 0, modelViewProjectionMatrix, 0)
-
-            drawBeaconNode(modelViewProjectionMatrix, midX, midY, midZ)
-        }
-    }
-
-    private fun drawDestinationMarker(dest: FloatArray) {
-        Matrix.setIdentityM(modelMatrix, 0)
-        Matrix.translateM(modelMatrix, 0, dest[0], dest[1] + 0.1f, dest[2])
-
-        Matrix.multiplyMM(modelViewProjectionMatrix, 0, viewMatrix, 0, modelMatrix, 0)
-        Matrix.multiplyMM(modelViewProjectionMatrix, 0, projectionMatrix, 0, modelViewProjectionMatrix, 0)
-
-        GLES20.glUseProgram(programHandle)
-
-        positionHandle = GLES20.glGetAttribLocation(programHandle, "vPosition")
-        GLES20.glEnableVertexAttribArray(positionHandle)
-        GLES20.glVertexAttribPointer(positionHandle, 3, GLES20.GL_FLOAT, false, 12, vertexBuffer)
-
-        colorHandle = GLES20.glGetUniformLocation(programHandle, "vColor")
-        // Gold / Yellow 3D Destination Beacon Color
-        GLES20.glUniform4f(colorHandle, 1.0f, 0.84f, 0.0f, 1.0f)
-
-        mvpMatrixHandle = GLES20.glGetUniformLocation(programHandle, "uMVPMatrix")
-        GLES20.glUniformMatrix4fv(mvpMatrixHandle, 1, false, modelViewProjectionMatrix, 0)
-
-        GLES20.glDrawElements(GLES20.GL_TRIANGLES, beaconIndices.size, GLES20.GL_UNSIGNED_SHORT, indexBuffer)
-
-        GLES20.glDisableVertexAttribArray(positionHandle)
-    }
+    private fun floatBuffer(values: FloatArray): FloatBuffer =
+        ByteBuffer.allocateDirect(values.size * 4)
+            .order(ByteOrder.nativeOrder())
+            .asFloatBuffer()
+            .apply { put(values); position(0) }
 
     private fun loadShader(type: Int, shaderCode: String): Int {
         return GLES20.glCreateShader(type).also { shader ->

@@ -60,7 +60,7 @@
 
 ### Test F: QR Relocalization Test
 1. Walk until tracking confidence degrades.
-2. Press `RELOCALIZE` button and scan a second physical QR code tag.
+2. Return to the start poster, press `RE-ALIGN`, face the poster and confirm.
 3. **Verification Criteria**: Alignment transform \(T\) is re-computed cleanly; route geometry re-projects to new world transform without teleportation or resetting position to `(0,0,0)`.
 
 ### Test G: Off-Route Detection & Auto-Recalculation Test

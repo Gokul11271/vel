@@ -103,6 +103,7 @@ class _ArTestScreenState extends State<ArTestScreen> {
     _trackingSubscription?.cancel();
     _poseSubscription?.cancel();
     _arService.stopARSession();
+    _arService.dispose();
     super.dispose();
   }
 

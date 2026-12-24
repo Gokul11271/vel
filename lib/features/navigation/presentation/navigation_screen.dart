@@ -48,6 +48,8 @@ class NavigationScreen extends StatefulWidget {
 class _NavigationScreenState extends State<NavigationScreen> {
   bool _isLoading = true;
   bool _isTestMode = false;
+  bool _navigationStarted = false;
+  String? _startError;
 
   late ARService _arService;
   late QRLocalizationProvider _qrProvider;
@@ -55,6 +57,7 @@ class _NavigationScreenState extends State<NavigationScreen> {
   late NavigationService _navigationService;
 
   NavigationSession? _session;
+  QRPayload? _scannedPayload;
   StreamSubscription<NavigationSession>? _navSessionSub;
   StreamSubscription<LocalizationState>? _locStateSub;
 
@@ -101,30 +104,95 @@ class _NavigationScreenState extends State<NavigationScreen> {
     });
 
     _locStateSub = _localizationService.stateStream.listen((locState) {
-      if (mounted) {
-        setState(() {});
-      }
+      if (!mounted) return;
+      setState(() {});
+      if (locState == LocalizationState.tracking) _startNavigationOnce();
     });
   }
 
   Future<void> _startSession() async {
-    setState(() => _isLoading = true);
+    setState(() {
+      _isLoading = true;
+      _startError = null;
+      _navigationStarted = false;
+    });
+    final localization = _localizationService;
+    bool isCurrent() => mounted && identical(localization, _localizationService);
 
-    final payload = widget.qrPayload ?? (_isTestMode ? null : await _promptQrScanPayload());
+    final payload = widget.qrPayload ?? _scannedPayload ?? (_isTestMode ? null : await _promptQrScanPayload());
+    if (!mounted || !isCurrent()) return;
+    if (payload == null && !_isTestMode) {
+      Navigator.of(context).pop(); // The user backed out of the scanner.
+      return;
+    }
+    _scannedPayload = payload;
 
-    await _localizationService.startLocalizationSession(
-      buildingId: widget.buildingId,
-      floorId: widget.floorId,
-      payload: payload,
-    );
+    final arProblem = await _checkARRequirements();
+    if (!mounted || !isCurrent()) return;
+    if (arProblem == null) {
+      await localization.startLocalizationSession(
+        buildingId: widget.buildingId,
+        floorId: widget.floorId,
+        payload: payload,
+      );
+    }
+    if (isCurrent()) {
+      setState(() {
+        _startError = arProblem;
+        _isLoading = false;
+      });
+    }
+  }
 
+  Future<String?> _checkARRequirements() async {
+    if (!await _arService.isARSupported()) {
+      return 'This phone does not support AR navigation (Google ARCore).';
+    }
+    if (!await _arService.checkCameraPermission() && !await _arService.requestCameraPermission()) {
+      return 'Camera access is needed to show the path. Allow it and try again.';
+    }
+    return null;
+  }
+
+  /// The route needs the user's position, so it starts after alignment.
+  Future<void> _startNavigationOnce() async {
+    if (_navigationStarted) return;
+    _navigationStarted = true;
     await _navigationService.startNavigation(
       buildingId: widget.buildingId,
       floorId: widget.floorId,
       destinationId: widget.destination.destinationId,
     );
+  }
 
-    if (mounted) setState(() => _isLoading = false);
+  String? get _errorText {
+    if (_startError != null) return _startError;
+    if (_localizationService.state == LocalizationState.error) {
+      return _localizationService.errorMessage ?? 'Could not find your position.';
+    }
+    if (_session?.navigationState == NavigationState.error) {
+      return 'No walkable route to ${widget.destination.name} was found.';
+    }
+    return null;
+  }
+
+  Future<void> _retry() async {
+    await _disposeServices();
+    if (!mounted) return;
+    _initServices();
+    await _startSession();
+  }
+
+  Future<void> _disposeServices() async {
+    _navSessionSub?.cancel();
+    _locStateSub?.cancel();
+    _navigationService.dispose();
+    _localizationService.dispose();
+    _session = null;
+    // Closing the session releases the camera for the QR scanner.
+    final arService = _arService;
+    await arService.stopARSession();
+    arService.dispose();
   }
 
   Future<QRPayload?> _promptQrScanPayload() async {
@@ -141,21 +209,13 @@ class _NavigationScreenState extends State<NavigationScreen> {
   }
 
   void _toggleTestMode(bool val) {
-    setState(() {
-      _isTestMode = val;
-    });
-    _navigationService.dispose();
-    _localizationService.dispose();
-    _initServices();
-    _startSession();
+    setState(() => _isTestMode = val);
+    _retry();
   }
 
   @override
   void dispose() {
-    _navSessionSub?.cancel();
-    _locStateSub?.cancel();
-    _navigationService.dispose();
-    _localizationService.dispose();
+    _disposeServices();
     super.dispose();
   }
 
@@ -204,7 +264,7 @@ class _NavigationScreenState extends State<NavigationScreen> {
         appBar: AppBar(
           title: Text('AR Nav: ${widget.destination.name}'),
           actions: [
-            Row(
+            if (kDebugMode) Row(
               children: [
                 const Text('TEST', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold)),
                 Switch(
@@ -214,7 +274,7 @@ class _NavigationScreenState extends State<NavigationScreen> {
                 ),
               ],
             ),
-            IconButton(
+            if (kDebugMode) IconButton(
               icon: const Icon(Icons.bug_report_rounded),
               onPressed: () {
                 Navigator.of(context).push(
@@ -245,11 +305,17 @@ class _NavigationScreenState extends State<NavigationScreen> {
                 child: Column(
                   children: [
                     if (_isTestMode) _buildSimulationBadge(),
-                    if (_session?.navigationState == NavigationState.relocalizing)
+                    if (_localizationService.state == LocalizationState.lost)
                       _buildTrackingPausedWarning(),
-                    _buildTurnInstructionHeader(),
-                    const SizedBox(height: 16),
-                    _buildNavigationStateCard(),
+                    if (_errorText != null)
+                      _buildErrorCard(_errorText!)
+                    else if (_localizationService.state == LocalizationState.waitingForQrPose)
+                      _buildAlignCard()
+                    else if (_navigationStarted) ...[
+                      _buildTurnInstructionHeader(),
+                      const SizedBox(height: 16),
+                      _buildNavigationStateCard(),
+                    ],
                     const Spacer(),
                     if (_session?.navigationState == NavigationState.arrived)
                       _buildArrivalBanner(),
@@ -338,7 +404,7 @@ class _NavigationScreenState extends State<NavigationScreen> {
           SizedBox(width: 8),
           Expanded(
             child: Text(
-              'AR tracking paused. Move phone slowly to recover tracking or scan QR code.',
+              'AR tracking paused. Point the camera at the floor ahead and move slowly.',
               style: TextStyle(fontSize: 11, color: Colors.white),
             ),
           ),
@@ -347,8 +413,65 @@ class _NavigationScreenState extends State<NavigationScreen> {
     );
   }
 
+  Widget _buildCard(Color border, List<Widget> children) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: AppTheme.cardDark,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: border, width: 1.5),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: children),
+    );
+  }
+
+  Widget _buildAlignCard() {
+    return _buildCard(AppTheme.primaryCyan, [
+      const Text(
+        'Stand at the start poster',
+        style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white),
+      ),
+      const SizedBox(height: 8),
+      const Text(
+        'Face the poster at arm\'s length, hold the phone upright and point it straight at the code. Then tap the button.',
+        style: TextStyle(fontSize: 14, color: Colors.white70),
+      ),
+      const SizedBox(height: 16),
+      ValueListenableBuilder<bool>(
+        valueListenable: _localizationService.canAlign,
+        builder: (context, ready, _) => SizedBox(
+          width: double.infinity,
+          child: ElevatedButton.icon(
+            onPressed: ready ? _localizationService.confirmAlignment : null,
+            icon: const Icon(Icons.my_location_rounded),
+            label: Text(ready ? 'I AM FACING THE POSTER' : 'MOVE THE PHONE SLOWLY...'),
+          ),
+        ),
+      ),
+    ]);
+  }
+
+  Widget _buildErrorCard(String message) {
+    return _buildCard(Colors.redAccent, [
+      Text(message, style: const TextStyle(fontSize: 15, color: Colors.white)),
+      const SizedBox(height: 16),
+      ElevatedButton.icon(
+        onPressed: _retry,
+        icon: const Icon(Icons.refresh_rounded),
+        label: const Text('TRY AGAIN'),
+      ),
+    ]);
+  }
+
+  /// A turn is announced from this far away; before that the user goes straight.
+  static const double _turnAnnounceMeters = 3.0;
+
   Widget _buildTurnInstructionHeader() {
-    final instruction = _session?.nextInstruction ?? TurnInstruction.straight;
+    final nextInstruction = _session?.nextInstruction ?? TurnInstruction.straight;
+    final distanceToTurn = _session?.distanceToTurnMeters;
+    final isTurnFarAway = distanceToTurn != null && distanceToTurn > _turnAnnounceMeters;
+    final instruction = isTurnFarAway ? TurnInstruction.straight : nextInstruction;
     final dist = _session?.distanceRemainingMeters ?? 0.0;
 
     return Container(
@@ -393,6 +516,11 @@ class _NavigationScreenState extends State<NavigationScreen> {
                     color: Colors.white,
                   ),
                 ),
+                if (isTurnFarAway)
+                  Text(
+                    '${nextInstruction.displayName} in ${distanceToTurn.round()} m',
+                    style: const TextStyle(fontSize: 14, color: Colors.white70),
+                  ),
                 const SizedBox(height: 4),
                 Text(
                   '${dist.toStringAsFixed(1)} meters remaining',
@@ -559,6 +687,23 @@ class _NavigationScreenState extends State<NavigationScreen> {
     );
   }
 
+  Future<void> _confirmRealign() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Go back to the start poster?'),
+        content: const Text(
+          'Re-align if the arrows no longer match the corridor. It only works at the start poster you scanned.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('CANCEL')),
+          ElevatedButton(onPressed: () => Navigator.of(context).pop(true), child: const Text('RE-ALIGN')),
+        ],
+      ),
+    );
+    if (confirmed == true && mounted) await _localizationService.requestRelocalization();
+  }
+
   Widget _buildBottomControls() {
     return Row(
       children: [
@@ -568,12 +713,9 @@ class _NavigationScreenState extends State<NavigationScreen> {
               padding: const EdgeInsets.all(16),
               side: const BorderSide(color: AppTheme.primaryCyan),
             ),
-            onPressed: () {
-              _localizationService.requestRelocalization();
-              if (!_isTestMode) _promptQrScanPayload();
-            },
-            icon: const Icon(Icons.qr_code_scanner_rounded, color: AppTheme.primaryCyan),
-            label: const Text('RELOCALIZE', style: TextStyle(color: AppTheme.primaryCyan)),
+            onPressed: _navigationStarted ? _confirmRealign : null,
+            icon: const Icon(Icons.my_location_rounded, color: AppTheme.primaryCyan),
+            label: const Text('RE-ALIGN', style: TextStyle(color: AppTheme.primaryCyan)),
           ),
         ),
         const SizedBox(width: 12),

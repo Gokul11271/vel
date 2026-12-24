@@ -3,8 +3,10 @@ import '../../../app/app_theme.dart';
 import '../../../models/building.dart';
 import '../../../models/floor.dart';
 import '../../../models/navigation_node.dart';
+import '../../../models/qr_payload.dart';
 import '../../../services/repositories/building_repository.dart';
-import '../../localization/presentation/localization_screen.dart';
+import '../../localization/presentation/qr_scanner_screen.dart';
+import '../../navigation/presentation/destination_selection_screen.dart';
 import '../../qr/presentation/floor_qr_screen.dart';
 import '../../registration/presentation/floor_registration_screen.dart';
 import 'add_floor_screen.dart';
@@ -301,7 +303,9 @@ class _BuildingDetailScreenState extends State<BuildingDetailScreen> {
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                   ),
                   onPressed: () async {
-                    final res = await Navigator.of(context).push<bool>(
+                    // Saving replaces that screen with the QR page, so there is
+                    // no result to rely on: always reload.
+                    await Navigator.of(context).push(
                       MaterialPageRoute(
                         builder: (_) => FloorRegistrationScreen(
                           buildingId: widget.buildingId,
@@ -311,9 +315,7 @@ class _BuildingDetailScreenState extends State<BuildingDetailScreen> {
                         ),
                       ),
                     );
-                    if (res == true) {
-                      _loadData();
-                    }
+                    if (mounted) _loadData();
                   },
                   icon: const Icon(Icons.directions_walk_rounded, size: 16),
                   label: Text(floor.nodes.isNotEmpty ? 'RE-REGISTER FLOOR' : 'REGISTER FLOOR', style: const TextStyle(fontSize: 12)),
@@ -326,17 +328,7 @@ class _BuildingDetailScreenState extends State<BuildingDetailScreen> {
                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                     ),
                     onPressed: isReady
-                        ? () {
-                            Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (_) => LocalizationScreen(
-                                  buildingId: widget.buildingId,
-                                  floorId: floor.floorId,
-                                  repository: widget.repository,
-                                ),
-                              ),
-                            );
-                          }
+                        ? () => _startNavigation(floor)
                         : () {
                             ScaffoldMessenger.of(context).showSnackBar(
                               const SnackBar(
@@ -384,6 +376,32 @@ class _BuildingDetailScreenState extends State<BuildingDetailScreen> {
               ],
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _startNavigation(Floor floor) async {
+    final payload = await Navigator.of(context).push<QRPayload>(
+      MaterialPageRoute(
+        builder: (_) => QrScannerScreen(
+          buildingId: widget.buildingId,
+          floorId: floor.floorId,
+          floorName: floor.name,
+          repository: widget.repository,
+        ),
+      ),
+    );
+    if (payload == null || !mounted) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => DestinationSelectionScreen(
+          buildingId: widget.buildingId,
+          floorId: floor.floorId,
+          buildingName: _building?.name ?? widget.buildingId,
+          floorName: floor.name,
+          repository: widget.repository,
+          qrPayload: payload,
         ),
       ),
     );

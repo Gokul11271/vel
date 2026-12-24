@@ -38,7 +38,7 @@ For physical field testing, ensure the testing area adheres to the following env
 | **Test K** | Waypoint Advancement | Walk along rendered 3D path toward destination. | HUD current waypoint index advances smoothly; 3D direction arrows rotate in world space. | Pending physical device test | **NOT TESTED** | Waypoint projection & guidance |
 | **Test L** | Off-Route Recalculation | Intentionally step 3.5 meters sideways off the navigation path. | System detects off-route (> 3.0m offset) and re-calculates A* route from nearest node. | Pending physical device test | **NOT TESTED** | Dual-threshold hysteresis (> 3.0m / < 1.5m) |
 | **Test M** | Tracking Loss Recovery | Cover camera lens for 3 seconds during active navigation. | Tracking moves to `PAUSED`; UI warns user; uncovering lens restores `TRACKING` smoothly. | Pending physical device test | **NOT TESTED** | Pause/Resume lifecycle safety |
-| **Test N** | Mid-Route QR Relocalization | Tap `RELOCALIZE` and scan a secondary floor QR code tag. | Alignment transform $T$ updates cleanly; route geometry re-anchors without camera jump. | Pending physical device test | **NOT TESTED** | Multi-QR relocalization |
+| **Test N** | Re-alignment | Return to the start poster, tap `RE-ALIGN`, face the poster and confirm. | Old arrows disappear, then new arrows appear on the correct path without the camera restarting. | Pending physical device test | **NOT TESTED** | Start poster re-alignment |
 | **Test O** | Sustained Destination Arrival | Walk within 1.5m of target destination node for 1.5 seconds. | Arrival counter confirms proximity; Gold 3D destination beacon renders; HUD shows arrival banner. | Pending physical device test | **NOT TESTED** | Sustained arrival confirmation |
 
 ---

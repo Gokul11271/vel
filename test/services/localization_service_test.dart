@@ -79,7 +79,7 @@ void main() {
       expect(service.currentSession!.currentFloorPosition, isNotNull);
     });
 
-    test('Payload-only detection synthesizes pose and transitions to tracking state', () async {
+    test('Payload-only detection waits for the user to confirm alignment', () async {
       qrProvider.setScenario(SimulationScenario.payloadOnlyNoPose);
 
       await service.startLocalizationSession(
@@ -89,8 +89,13 @@ void main() {
 
       await Future.delayed(const Duration(milliseconds: 100));
 
-      // Successfully localizes to origin pose and transitions state to tracking
+      expect(service.state, equals(LocalizationState.waitingForQrPose));
+      expect(service.currentSession, isNull);
+      expect(service.canAlign.value, isTrue);
+
+      expect(service.confirmAlignment(), isTrue);
       expect(service.state, equals(LocalizationState.tracking));
+      expect(service.currentSession?.transform, isNotNull);
     });
 
     test('Rejects wrong floor QR code (Scenario E: Wrong Floor)', () async {

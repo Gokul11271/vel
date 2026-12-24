@@ -1,5 +1,4 @@
 import 'dart:async';
-import '../../core/platform/ar_channel.dart';
 import '../../models/ar_pose.dart';
 import '../../models/qr_detection.dart';
 import '../../models/qr_payload.dart';
@@ -41,28 +40,6 @@ class AndroidQRLocalizationProvider implements QRLocalizationProvider {
 
   void emitDetection(QRDetection detection) {
     _controller.add(detection);
-  }
-
-  Future<QRDetection?> requestNativeQRPose(QRPayload payload) async {
-    try {
-      final Map<dynamic, dynamic>? res = await ARChannel.methodChannel.invokeMethod('requestQRPose');
-      if (res != null && res['poseAvailable'] == true && res['pose'] != null) {
-        final poseMap = Map<String, dynamic>.from(res['pose'] as Map);
-        final arPose = ARPose.fromJson(poseMap);
-        final detection = QRDetection(
-          payload: payload,
-          rawContent: payload.serialize(),
-          pose: arPose,
-          poseAvailable: true,
-          poseSource: QRPoseSource.nativeArCore,
-          timestamp: DateTime.now().millisecondsSinceEpoch,
-          isValidPayload: true,
-        );
-        _controller.add(detection);
-        return detection;
-      }
-    } catch (_) {}
-    return null;
   }
 
   @override

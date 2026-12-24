@@ -3,7 +3,6 @@ package com.pathlume.app.ar
 import android.content.Context
 import android.util.Log
 import com.google.ar.core.ArCoreApk
-import com.google.ar.core.Config
 import com.google.ar.core.Pose
 import com.google.ar.core.TrackingState
 
@@ -15,13 +14,7 @@ class ARCoreManager(private val context: Context) {
     val sessionManager = ARSessionManager(context)
     val poseManager = ARPoseManager()
     val anchorManager = ARAnchorManager()
-    val coordinateSystem = ARCoordinateSystem()
     val renderer = ARRenderer()
-    val augmentedImageManager = ARAugmentedImageManager()
-    val depthManager = ARDepthManager()
-
-    var isARSupported: Boolean = false
-        private set
 
     var isSessionActive: Boolean = false
         private set
@@ -30,16 +23,20 @@ class ARCoreManager(private val context: Context) {
     var latestPoseData: ARPoseData? = null
         private set
 
-    fun checkARAvailability(): Boolean {
-        return try {
-            val availability = ArCoreApk.getInstance().checkAvailability(context)
-            isARSupported = availability.isSupported
-            Log.i(TAG, "PATHLUME_AR CHECK_AVAILABILITY supported=$isARSupported")
-            isARSupported
+    /**
+     * The first answer from ARCore is often "still checking", so wait for the
+     * final one. If it cannot tell (for example offline), let the session start
+     * decide instead of telling the user their phone is unsupported.
+     */
+    fun checkARAvailability(onResult: (Boolean) -> Unit) {
+        try {
+            ArCoreApk.getInstance().checkAvailabilityAsync(context) { availability ->
+                Log.i(TAG, "PATHLUME_AR CHECK_AVAILABILITY result=$availability")
+                onResult(availability != ArCoreApk.Availability.UNSUPPORTED_DEVICE_NOT_CAPABLE)
+            }
         } catch (t: Throwable) {
             Log.e(TAG, "PATHLUME_AR CHECK_AVAILABILITY_FAILED", t)
-            isARSupported = false
-            false
+            onResult(false)
         }
     }
 
@@ -47,10 +44,6 @@ class ARCoreManager(private val context: Context) {
         return try {
             if (sessionManager.arSession == null) {
                 val session = sessionManager.createSession() ?: return false
-                val config = session.config
-                augmentedImageManager.setupAugmentedImageDatabase(session, config)
-                depthManager.configureDepthMode(session, config)
-                session.configure(config)
                 renderer.setSession(session)
             }
             var resumed = sessionManager.resumeSession()
@@ -60,15 +53,13 @@ class ARCoreManager(private val context: Context) {
             }
             if (!resumed) return false
 
-            renderer.onFrameUpdateListener = { frame, session ->
+            renderer.onFrameUpdateListener = { frame, _ ->
                 val camera = frame.camera
                 latestPoseData = poseManager.extractPose(
                     camera.pose,
                     camera.trackingState,
                     anchorManager.hasActiveAnchor()
                 )
-                augmentedImageManager.processFrame(frame)
-                depthManager.processFrame(frame)
                 renderer.activeAnchors = anchorManager.getActiveAnchors()
             }
 
@@ -92,11 +83,17 @@ class ARCoreManager(private val context: Context) {
     fun pauseARCoreSession() {
         Log.i(TAG, "PATHLUME_AR SESSION_PAUSED")
         sessionManager.pauseSession()
+        latestPoseData = null
     }
 
     fun stopARCoreSession() {
         Log.i(TAG, "PATHLUME_AR SESSION_STOPPED")
         isSessionActive = false
+        // Detach first: this waits for the frame being drawn, so the render
+        // thread can never touch a closed session.
+        renderer.setSession(null)
+        renderer.clearNavigationRoute()
+        renderer.activeAnchors = emptyList()
         anchorManager.clearAnchors()
         sessionManager.destroySession()
         latestPoseData = null
@@ -107,7 +104,11 @@ class ARCoreManager(private val context: Context) {
         return try {
             val lastPose = latestPoseData
             val pose = if (lastPose != null) {
-                Pose.makeTranslation(lastPose.positionX, lastPose.positionY - 0.1f, lastPose.positionZ - 0.5f)
+                // Half a metre in front of the camera, whichever way it faces.
+                Pose(
+                    floatArrayOf(lastPose.positionX, lastPose.positionY, lastPose.positionZ),
+                    floatArrayOf(lastPose.rotationX, lastPose.rotationY, lastPose.rotationZ, lastPose.rotationW)
+                ).compose(Pose.makeTranslation(0f, 0f, -0.5f)).extractTranslation()
             } else {
                 Pose.makeTranslation(0f, -0.1f, -1.0f)
             }
@@ -178,20 +179,6 @@ class ARCoreManager(private val context: Context) {
         return latestPoseData?.trackingState ?: TrackingState.STOPPED.name
     }
 
-    fun requestQRPose(): Map<String, Any>? {
-        val lastPose = latestPoseData ?: return null
-        if (lastPose.trackingState != TrackingState.TRACKING.name) return null
-
-        val imagePose = augmentedImageManager.latestImagePoseData
-
-        return mapOf(
-            "poseAvailable" to true,
-            "poseSource" to (if (imagePose != null) "augmentedImage" to imagePose else "nativeArCore"),
-            "pose" to lastPose.toMap(),
-            "timestamp" to System.currentTimeMillis()
-        )
-    }
-
     fun setNavigationRoute(points: List<FloatArray>, destination: FloatArray?) {
         renderer.setNavigationRoute(points, destination)
     }
@@ -205,7 +192,7 @@ class ARCoreManager(private val context: Context) {
         val config = try { session?.cameraConfig } catch (e: Exception) { null }
         val focusMode = try { session?.config?.focusMode?.name } catch (e: Exception) { "AUTO" }
 
-        val diag = mutableMapOf<String, Any>(
+        return mapOf(
             "cameraConfigResolution" to "${config?.textureSize?.width ?: 0}x${config?.textureSize?.height ?: 0}",
             "cameraConfigImageSize" to "${config?.imageSize?.width ?: 0}x${config?.imageSize?.height ?: 0}",
             "cameraConfigFps" to "${config?.fpsRange?.lower ?: 30}-${config?.fpsRange?.upper ?: 30}",
@@ -213,12 +200,5 @@ class ARCoreManager(private val context: Context) {
             "trackingState" to getTrackingState(),
             "anchorCount" to anchorManager.getActiveAnchors().size
         )
-
-        diag.putAll(depthManager.getDepthDiagnostics())
-        augmentedImageManager.latestImagePoseData?.let {
-            diag["augmentedImage"] = it
-        }
-
-        return diag
     }
 }
