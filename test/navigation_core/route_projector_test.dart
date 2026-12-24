@@ -126,5 +126,26 @@ void main() {
       );
       expect(progressLeft.currentInstruction, equals(TurnInstruction.left));
     });
+
+    test('someone off the route is sent to its nearest point, not to its end', () {
+      NavigationNode node(String id, double x, double z) => NavigationNode(
+            nodeId: id,
+            floorId: 'F1',
+            position: Vector3D(x: x, y: 0, z: z),
+            name: id,
+            type: NodeType.waypoint,
+          );
+      final route = RoutePath(
+        routeId: 'R',
+        startNodeId: 'A',
+        destinationNodeId: 'C',
+        pathNodes: [node('A', 0, 0), node('B', 0, 6), node('C', -20, 6)],
+        totalDistance: 26,
+      );
+      final past = RouteProjector.nearestPoint(const Vector3D(x: 0, y: 0, z: 12), route);
+      expect((past.x, past.z), (0, 6));
+      final beside = RouteProjector.nearestPoint(const Vector3D(x: 5, y: 0, z: 2), route);
+      expect((beside.x, beside.z), (0, 2));
+    });
   });
 }

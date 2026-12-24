@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../app/app.dart';
 import '../../../app/app_theme.dart';
 import '../../../models/building.dart';
 import '../../../models/qr_payload.dart';
@@ -19,7 +20,7 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends State<HomeScreen> with RouteAware {
   late final BuildingRepository _repository;
   List<Building> _buildings = [];
   bool _isLoading = true;
@@ -30,6 +31,21 @@ class _HomeScreenState extends State<HomeScreen> {
     _repository = widget.repository ?? FirebaseBuildingRepository();
     _loadBuildings();
   }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    routeObserver.subscribe(this, ModalRoute.of(context)!);
+  }
+
+  @override
+  void dispose() {
+    routeObserver.unsubscribe(this);
+    super.dispose();
+  }
+
+  @override
+  void didPopNext() => _loadBuildings();
 
   Future<void> _loadBuildings() async {
     setState(() {
@@ -70,7 +86,6 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
         );
-        _loadBuildings();
       }
     }
   }
@@ -81,7 +96,6 @@ class _HomeScreenState extends State<HomeScreen> {
         builder: (_) => CreateBuildingScreen(repository: _repository),
       ),
     );
-    _loadBuildings();
   }
 
   @override
@@ -329,7 +343,6 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
           );
-          _loadBuildings();
         },
       ),
     );

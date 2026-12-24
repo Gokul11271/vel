@@ -1,199 +1,136 @@
 import 'dart:async';
 import 'package:flutter/services.dart';
 import '../core/platform/ar_channel.dart';
+import '../core/platform/camera_lease.dart';
 import '../models/ar_pose.dart';
 import '../models/ar_tracking_state.dart';
 import 'ar_service.dart';
 
+/// Talks to the one native AR session. Only the service that holds the
+/// [CameraLease] can change that session or receives its positions, so a screen
+/// that is closing cannot disturb the one that is opening.
 class AndroidARService implements ARService {
   final StreamController<ARTrackingState> _trackingStateController =
       StreamController<ARTrackingState>.broadcast();
   final StreamController<ARPose> _poseController =
       StreamController<ARPose>.broadcast();
 
-  StreamSubscription? _eventSubscription;
+  final CameraLease _lease = CameraLease.instance;
+  final CameraUser _camera = CameraUser();
+  StreamSubscription<dynamic>? _eventSubscription;
+  bool _hasSession = false;
+  bool _isDisposed = false;
 
-  AndroidARService() {
-    _initEventChannel();
-  }
+  /// Android gives the camera back a moment after the QR scanner closed it.
+  static const int _openAttempts = 15;
+  static const Duration _openRetryDelay = Duration(milliseconds: 200);
 
-  void _initEventChannel() {
-    _eventSubscription = ARChannel.trackingEventChannel
-        .receiveBroadcastStream()
-        .listen((dynamic event) {
-      if (event is Map) {
-        final Map<String, dynamic> data = Map<String, dynamic>.from(event);
-        if (data.containsKey('trackingState')) {
-          final state = ARTrackingStateX.fromString(data['trackingState'] as String?);
-          _trackingStateController.add(state);
-        }
-        if (data.containsKey('pose')) {
-          final poseJson = Map<String, dynamic>.from(data['pose'] as Map);
-          final pose = ARPose.fromJson(poseJson);
-          _poseController.add(pose);
-        }
-      }
-    }, onError: (error) {
-      _trackingStateController.add(ARTrackingState.error);
-    });
-  }
-
-  @override
-  Future<bool> isARSupported() async {
+  Future<bool> _call(String method, [Object? arguments]) async {
     try {
-      final bool result =
-          await ARChannel.methodChannel.invokeMethod('checkARAvailability');
-      return result;
+      return await ARChannel.methodChannel.invokeMethod<bool>(method, arguments) ?? false;
     } on PlatformException {
       return false;
     }
   }
 
-  @override
-  Future<bool> checkCameraPermission() async {
-    try {
-      final bool result =
-          await ARChannel.methodChannel.invokeMethod('checkCameraPermission');
-      return result;
-    } on PlatformException {
-      return false;
-    }
-  }
+  /// For calls that change the session.
+  Future<bool> _callOnSession(String method, [Object? arguments]) async =>
+      _hasSession && _lease.isWantedBy(_camera) && await _call(method, arguments);
 
   @override
-  Future<bool> requestCameraPermission() async {
-    try {
-      final bool result =
-          await ARChannel.methodChannel.invokeMethod('requestCameraPermission');
-      return result;
-    } on PlatformException {
-      return false;
-    }
-  }
+  Future<bool> isARSupported() => _call('checkARAvailability');
+
+  @override
+  Future<bool> checkCameraPermission() => _call('checkCameraPermission');
+
+  @override
+  Future<bool> requestCameraPermission() => _call('requestCameraPermission');
 
   @override
   Future<bool> startARSession() async {
-    try {
-      final bool result =
-          await ARChannel.methodChannel.invokeMethod('startARSession');
-      return result;
-    } on PlatformException {
-      return false;
+    if (_isDisposed) return false;
+    return _lease.acquire(_camera, open: _open, close: _close);
+  }
+
+  Future<bool> _open() async {
+    for (int attempt = 1; ; attempt++) {
+      try {
+        _hasSession = await ARChannel.methodChannel.invokeMethod<bool>('startARSession') ?? false;
+        break;
+      } on PlatformException catch (e) {
+        final canRetry = e.code == 'CAMERA_BUSY' && attempt < _openAttempts && _lease.isWantedBy(_camera);
+        if (!canRetry) return false;
+        await Future<void>.delayed(_openRetryDelay);
+      }
+    }
+    if (_hasSession) {
+      _eventSubscription = ARChannel.events.listen(_onEvent, onError: (_) => _addState(ARTrackingState.error));
+    }
+    return _hasSession;
+  }
+
+  Future<void> _close() async {
+    _hasSession = false;
+    unawaited(_eventSubscription?.cancel());
+    _eventSubscription = null;
+    await _call('stopARSession');
+  }
+
+  void _onEvent(dynamic event) {
+    if (event is! Map || !_lease.isWantedBy(_camera)) return;
+    if (event.containsKey('trackingState')) {
+      _addState(ARTrackingStateX.fromString(event['trackingState'] as String?));
+    }
+    if (event.containsKey('pose') && !_isDisposed) {
+      _poseController.add(ARPose.fromJson(Map<String, dynamic>.from(event['pose'] as Map)));
     }
   }
 
-  @override
-  Future<bool> pauseARSession() async {
-    try {
-      final bool result =
-          await ARChannel.methodChannel.invokeMethod('pauseARSession');
-      return result;
-    } on PlatformException {
-      return false;
-    }
+  void _addState(ARTrackingState state) {
+    if (!_isDisposed) _trackingStateController.add(state);
   }
+
+  @override
+  Future<bool> pauseARSession() => _callOnSession('pauseARSession');
 
   @override
   Future<bool> stopARSession() async {
-    try {
-      final bool result =
-          await ARChannel.methodChannel.invokeMethod('stopARSession');
-      return result;
-    } on PlatformException {
-      return false;
-    }
-  }
-
-  @override
-  Future<bool> placeTestMarker() async {
-    try {
-      final bool result =
-          await ARChannel.methodChannel.invokeMethod('placeTestMarker');
-      return result;
-    } on PlatformException {
-      return false;
-    }
-  }
-
-  @override
-  Future<bool> addNodeAnchor(double x, double y, double z) async {
-    try {
-      final bool result = await ARChannel.methodChannel.invokeMethod('addNodeAnchor', {
-        'x': x,
-        'y': y,
-        'z': z,
-      });
-      return result;
-    } on PlatformException {
-      return false;
-    }
-  }
-
-  @override
-  Future<bool> clearNodeAnchors() async {
-    try {
-      final bool result =
-          await ARChannel.methodChannel.invokeMethod('clearNodeAnchors');
-      return result;
-    } on PlatformException {
-      return false;
-    }
+    await _lease.release(_camera);
+    return true;
   }
 
   @override
   Future<bool> resetARSession() async {
-    try {
-      final bool result =
-          await ARChannel.methodChannel.invokeMethod('resetARSession');
-      return result;
-    } on PlatformException {
-      return false;
-    }
+    unawaited(stopARSession());
+    return startARSession();
   }
 
   @override
-  Future<bool> updateNavigationRoute(
-    List<Vector3D> routePoints,
-    Vector3D destinationPoint,
-  ) async {
-    try {
-      final List<Map<String, double>> pointsJson =
-          routePoints.map((p) => {'x': p.x, 'y': p.y, 'z': p.z}).toList();
-      final Map<String, double> destJson = {
-        'x': destinationPoint.x,
-        'y': destinationPoint.y,
-        'z': destinationPoint.z,
-      };
+  Future<bool> placeTestMarker() => _callOnSession('placeTestMarker');
 
-      final bool result = await ARChannel.methodChannel.invokeMethod(
-        'updateNavigationRoute',
-        {
-          'points': pointsJson,
-          'destination': destJson,
-        },
-      );
-      return result;
-    } on PlatformException {
-      return false;
-    }
+  @override
+  Future<bool> addNodeAnchor(double x, double y, double z) =>
+      _callOnSession('addNodeAnchor', {'x': x, 'y': y, 'z': z});
+
+  @override
+  Future<bool> clearNodeAnchors() => _callOnSession('clearNodeAnchors');
+
+  @override
+  Future<bool> updateNavigationRoute(List<Vector3D> routePoints, Vector3D destinationPoint) {
+    Map<String, double> json(Vector3D p) => {'x': p.x, 'y': p.y, 'z': p.z};
+    return _callOnSession('updateNavigationRoute', {
+      'points': routePoints.map(json).toList(),
+      'destination': json(destinationPoint),
+    });
   }
 
   @override
-  Future<bool> clearNavigationRoute() async {
-    try {
-      final bool result =
-          await ARChannel.methodChannel.invokeMethod('clearNavigationRoute');
-      return result;
-    } on PlatformException {
-      return false;
-    }
-  }
+  Future<bool> clearNavigationRoute() => _callOnSession('clearNavigationRoute');
 
   @override
   Future<Map<String, dynamic>> getCameraDiagnostics() async {
     try {
-      final Map<dynamic, dynamic>? result =
-          await ARChannel.methodChannel.invokeMethod('getCameraDiagnostics');
+      final result = await ARChannel.methodChannel.invokeMethod<Map<dynamic, dynamic>>('getCameraDiagnostics');
       return result?.cast<String, dynamic>() ?? {};
     } on PlatformException {
       return {};
@@ -201,15 +138,16 @@ class AndroidARService implements ARService {
   }
 
   @override
-  Stream<ARTrackingState> get trackingStateStream =>
-      _trackingStateController.stream;
+  Stream<ARTrackingState> get trackingStateStream => _trackingStateController.stream;
 
   @override
   Stream<ARPose> get poseStream => _poseController.stream;
 
   @override
   void dispose() {
-    _eventSubscription?.cancel();
+    if (_isDisposed) return;
+    _isDisposed = true;
+    unawaited(stopARSession());
     _trackingStateController.close();
     _poseController.close();
   }

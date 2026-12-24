@@ -31,3 +31,6 @@ Thumbs.db
 
 # Logs
 *.log
+
+# Built PC simulator (see docs/SIMULATOR.md)
+/simulator_build/

@@ -56,6 +56,10 @@ class NavigationSession {
   final TurnInstruction nextInstruction;
   final double? distanceToTurnMeters;
   final double distanceRemainingMeters;
+
+  /// Where the path continues, relative to where the phone points: 0 is straight
+  /// ahead, positive is to the right. Null when unknown.
+  final double? pathBearingRadians;
   final double distanceTraveledMeters;
   final int timestamp;
 
@@ -76,6 +80,7 @@ class NavigationSession {
     this.nextInstruction = TurnInstruction.straight,
     this.distanceToTurnMeters,
     this.distanceRemainingMeters = 0.0,
+    this.pathBearingRadians,
     this.distanceTraveledMeters = 0.0,
     required this.timestamp,
   });

@@ -39,6 +39,27 @@ class FirebaseBuildingRepository implements BuildingRepository {
   CollectionReference<Map<String, dynamic>>? _floorsRef(String buildingId) =>
       _buildingsRef?.doc(buildingId).collection('floors');
 
+  /// Whether a stored floor is the one this QR code was made for. Registering a
+  /// floor again gives it a new origin, so an older stored map is out of date.
+  static bool matchesQr(Floor floor, QRPayload payload) =>
+      payload.originId == 'origin' || floor.origin?.originId == payload.originId;
+
+  /// Picks the later version, so a failed upload does not let an old cloud copy
+  /// replace the map that was just recorded on this phone.
+  static Floor newest(Floor? local, Floor cloud) {
+    final localTime = local?.updatedAt;
+    final cloudTime = cloud.updatedAt;
+    if (localTime == null || cloudTime == null) return cloud;
+    return localTime.isAfter(cloudTime) ? local! : cloud;
+  }
+
+  Future<Floor> _syncToLocal(Floor cloud) async {
+    final local = await _localFallback.getFloorById(cloud.buildingId, cloud.floorId);
+    final floor = newest(local, cloud);
+    if (!identical(floor, local)) await _localFallback.saveFloor(floor);
+    return floor;
+  }
+
   @override
   Future<List<Building>> getAllBuildings() async {
     try {
@@ -163,10 +184,7 @@ class FirebaseBuildingRepository implements BuildingRepository {
       floors.sort((a, b) => a.floorNumber.compareTo(b.floorNumber));
       developer.log('PATHLUME_DATA FETCH_FLOORS_SUCCESS count=${floors.length}');
 
-      for (final f in floors) {
-        await _localFallback.saveFloor(f);
-      }
-      return floors;
+      return [for (final f in floors) await _syncToLocal(f)];
     } catch (e) {
       developer.log('PATHLUME_DATA FETCH_FLOORS_FALLBACK buildingId=$buildingId error=$e');
       return _localFallback.getFloorsForBuilding(buildingId);
@@ -184,8 +202,7 @@ class FirebaseBuildingRepository implements BuildingRepository {
         return await _localFallback.getFloorById(buildingId, floorId);
       }
       final floor = Floor.fromJson(doc.data()!);
-      await _localFallback.saveFloor(floor);
-      return floor;
+      return await _syncToLocal(floor);
     } catch (e) {
       developer.log('PATHLUME_DATA FETCH_FLOOR_FALLBACK buildingId=$buildingId floorId=$floorId error=$e');
       return await _localFallback.getFloorById(buildingId, floorId);
@@ -208,7 +225,7 @@ class FirebaseBuildingRepository implements BuildingRepository {
 
     // Fast Path 1: Check local cache first for sub-millisecond instant retrieval
     final localFloor = await _localFallback.getFloorByQrPayload(payload);
-    if (localFloor != null) {
+    if (localFloor != null && matchesQr(localFloor, qrPayload)) {
       developer.log('[PATHLUME_FIRESTORE] FAST_LOCAL_CACHE_HIT floorId=${localFloor.floorId}');
       developer.log('[PATHLUME_FIRESTORE] BUILDING_ID=${localFloor.buildingId}');
       developer.log('[PATHLUME_FIRESTORE] FLOOR_ID=${localFloor.floorId}');
@@ -231,7 +248,9 @@ class FirebaseBuildingRepository implements BuildingRepository {
       // Try local Firestore SDK cache
       try {
         final cacheDoc = await fRef.doc(qrPayload.floorId).get(const GetOptions(source: Source.cache));
-        if (cacheDoc.exists && cacheDoc.data() != null) {
+        if (cacheDoc.exists &&
+            cacheDoc.data() != null &&
+            matchesQr(Floor.fromJson(cacheDoc.data()!), qrPayload)) {
           doc = cacheDoc;
           developer.log('[PATHLUME_FIRESTORE] FIRESTORE_SDK_CACHE_HIT');
         }
@@ -244,7 +263,7 @@ class FirebaseBuildingRepository implements BuildingRepository {
 
       if (!doc.exists || doc.data() == null) {
         developer.log('[PATHLUME_FIRESTORE] QR_RETRIEVAL_FAILED: Document not found in cloud');
-        return null;
+        return localFloor;
       }
 
       final data = doc.data()!;
@@ -259,8 +278,7 @@ class FirebaseBuildingRepository implements BuildingRepository {
       developer.log('[PATHLUME_FIRESTORE] GRAPH_DESERIALIZATION_SUCCESS');
       developer.log('[PATHLUME_FIRESTORE] DESTINATIONS_LOADED');
 
-      await _localFallback.saveFloor(floor);
-      return floor;
+      return await _syncToLocal(floor);
     } catch (e) {
       developer.log('[PATHLUME_FIRESTORE] QR_RETRIEVAL_ERROR error=$e');
       return await _localFallback.getFloorByQrPayload(payload);

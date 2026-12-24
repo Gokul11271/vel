@@ -21,7 +21,7 @@ class NativeARView(
         preserveEGLContextOnPause = true
         setEGLContextClientVersion(2)
         setEGLConfigChooser(8, 8, 8, 8, 16, 0)
-        setRenderer(arCoreManager.renderer)
+        setRenderer(arCoreManager.renderer.forView(this@NativeARView))
         renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
         onResume()
     }
@@ -37,6 +37,7 @@ class NativeARView(
     override fun dispose() {
         Log.i(TAG, "PATHLUME_AR NATIVE_VIEW_DISPOSED viewId=$id")
         glSurfaceView.onPause()
+        arCoreManager.renderer.releaseView(this)
     }
 }
 

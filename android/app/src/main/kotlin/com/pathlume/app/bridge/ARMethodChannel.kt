@@ -63,8 +63,13 @@ class ARMethodChannel(
                     )
                 }
             }
-            "startARSession" -> {
-                result.success(arCoreManager.startARCoreSession())
+            "startARSession", "startLocalization" -> {
+                when (arCoreManager.startARCoreSession()) {
+                    ARCoreManager.StartResult.STARTED -> result.success(true)
+                    ARCoreManager.StartResult.CAMERA_BUSY ->
+                        result.error("CAMERA_BUSY", "The camera is still in use.", null)
+                    ARCoreManager.StartResult.FAILED -> result.success(false)
+                }
             }
             "pauseARSession" -> {
                 arCoreManager.pauseARCoreSession()
@@ -91,10 +96,6 @@ class ARMethodChannel(
             "resetARSession" -> {
                 arCoreManager.resetSession()
                 result.success(true)
-            }
-            "startLocalization" -> {
-                val success = arCoreManager.startARCoreSession()
-                result.success(success)
             }
             "stopLocalization" -> {
                 arCoreManager.stopARCoreSession()

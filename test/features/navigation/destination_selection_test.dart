@@ -86,7 +86,11 @@ void main() {
   testWidgets('DestinationSelectionScreen loads registered destinations', (WidgetTester tester) async {
     await tester.runAsync(() async {
       await tester.pumpWidget(buildWidget('flr_ui', 'Ground Floor'));
-      await Future.delayed(const Duration(milliseconds: 100));
+      // The maps come from real files, which can be slow on a busy computer.
+      for (int i = 0; i < 100 && find.byType(CircularProgressIndicator).evaluate().isNotEmpty; i++) {
+        await Future.delayed(const Duration(milliseconds: 20));
+        await tester.pump();
+      }
     });
     await tester.pump();
 
@@ -99,7 +103,11 @@ void main() {
   testWidgets('Filtering destinations by search query works', (WidgetTester tester) async {
     await tester.runAsync(() async {
       await tester.pumpWidget(buildWidget('flr_ui', 'Ground Floor'));
-      await Future.delayed(const Duration(milliseconds: 100));
+      // The maps come from real files, which can be slow on a busy computer.
+      for (int i = 0; i < 100 && find.byType(CircularProgressIndicator).evaluate().isNotEmpty; i++) {
+        await Future.delayed(const Duration(milliseconds: 20));
+        await tester.pump();
+      }
     });
     await tester.pump();
 
@@ -113,7 +121,11 @@ void main() {
   testWidgets('Tapping destination opens READY TO NAVIGATE modal', (WidgetTester tester) async {
     await tester.runAsync(() async {
       await tester.pumpWidget(buildWidget('flr_ui', 'Ground Floor'));
-      await Future.delayed(const Duration(milliseconds: 100));
+      // The maps come from real files, which can be slow on a busy computer.
+      for (int i = 0; i < 100 && find.byType(CircularProgressIndicator).evaluate().isNotEmpty; i++) {
+        await Future.delayed(const Duration(milliseconds: 20));
+        await tester.pump();
+      }
     });
     await tester.pump();
 
@@ -127,7 +139,11 @@ void main() {
   testWidgets('Empty floor displays empty state card', (WidgetTester tester) async {
     await tester.runAsync(() async {
       await tester.pumpWidget(buildWidget('flr_empty', 'Second Floor'));
-      await Future.delayed(const Duration(milliseconds: 100));
+      // The maps come from real files, which can be slow on a busy computer.
+      for (int i = 0; i < 100 && find.byType(CircularProgressIndicator).evaluate().isNotEmpty; i++) {
+        await Future.delayed(const Duration(milliseconds: 20));
+        await tester.pump();
+      }
     });
     await tester.pump();
 

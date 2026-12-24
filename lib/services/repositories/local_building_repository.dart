@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 import '../../models/building.dart';
 import '../../models/destination.dart';
@@ -17,7 +18,9 @@ class LocalBuildingRepository implements BuildingRepository {
   LocalBuildingRepository({Directory? overrideDirectory})
       : _overrideDirectory = overrideDirectory;
 
-  Future<Directory> _getBuildingsDir() async {
+  /// Where maps are stored. Maps stay in memory only if this throws.
+  @protected
+  Future<Directory> getBuildingsDir() async {
     if (_overrideDirectory != null) {
       final dir = Directory('${_overrideDirectory!.path}/local_data/buildings');
       if (!await dir.exists()) {
@@ -46,7 +49,7 @@ class LocalBuildingRepository implements BuildingRepository {
   Future<List<Building>> getAllBuildings() async {
     final List<Building> list = [];
     try {
-      final baseDir = await _getBuildingsDir();
+      final baseDir = await getBuildingsDir();
       if (await baseDir.exists()) {
         final bDirs = baseDir.listSync().whereType<Directory>();
         for (final bDir in bDirs) {
@@ -97,7 +100,7 @@ class LocalBuildingRepository implements BuildingRepository {
   Future<void> saveBuilding(Building building) async {
     _memoryBuildings[building.buildingId] = building;
     try {
-      final baseDir = await _getBuildingsDir();
+      final baseDir = await getBuildingsDir();
       final bDir = Directory('${baseDir.path}/${building.buildingId}');
       if (!await bDir.exists()) {
         await bDir.create(recursive: true);
@@ -116,7 +119,7 @@ class LocalBuildingRepository implements BuildingRepository {
     _memoryBuildings.remove(buildingId);
     _memoryFloors.remove(buildingId);
     try {
-      final baseDir = await _getBuildingsDir();
+      final baseDir = await getBuildingsDir();
       final bDir = Directory('${baseDir.path}/$buildingId');
       if (await bDir.exists()) {
         await bDir.delete(recursive: true);
@@ -128,7 +131,7 @@ class LocalBuildingRepository implements BuildingRepository {
   Future<List<Floor>> getFloorsForBuilding(String buildingId) async {
     final List<Floor> floors = [];
     try {
-      final baseDir = await _getBuildingsDir();
+      final baseDir = await getBuildingsDir();
       final fDir = Directory('${baseDir.path}/$buildingId/floors');
       if (await fDir.exists()) {
         final files = fDir.listSync().whereType<File>();
@@ -176,7 +179,7 @@ class LocalBuildingRepository implements BuildingRepository {
   Future<void> saveFloor(Floor floor) async {
     _memoryFloors.putIfAbsent(floor.buildingId, () => {})[floor.floorId] = floor;
     try {
-      final baseDir = await _getBuildingsDir();
+      final baseDir = await getBuildingsDir();
       final fDir = Directory('${baseDir.path}/${floor.buildingId}/floors');
       if (!await fDir.exists()) {
         await fDir.create(recursive: true);
@@ -190,7 +193,7 @@ class LocalBuildingRepository implements BuildingRepository {
   Future<void> deleteFloor(String buildingId, String floorId) async {
     _memoryFloors[buildingId]?.remove(floorId);
     try {
-      final baseDir = await _getBuildingsDir();
+      final baseDir = await getBuildingsDir();
       final fFile = File('${baseDir.path}/$buildingId/floors/$floorId.json');
       if (await fFile.exists()) {
         await fFile.delete();

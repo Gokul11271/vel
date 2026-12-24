@@ -128,6 +128,34 @@ class RouteProjector {
     );
   }
 
+  /// Point on the route [meters] ahead of the user, starting on segment [index].
+  static Vector3D pointAhead(Vector3D position, RoutePath route, int index, double meters) {
+    final points = [for (final node in route.pathNodes) node.position];
+    var from = position;
+    var left = meters;
+    for (int i = index + 1; i < points.length; i++) {
+      final length = from.horizontalDistanceTo(points[i]);
+      if (length >= left && length > 0) {
+        final t = left / length;
+        return Vector3D(x: from.x + (points[i].x - from.x) * t, z: from.z + (points[i].z - from.z) * t);
+      }
+      left -= length;
+      from = points[i];
+    }
+    return points.last;
+  }
+
+  /// The closest point of the route, for someone who has left it.
+  static Vector3D nearestPoint(Vector3D position, RoutePath route) {
+    final points = [for (final node in route.pathNodes) node.position];
+    var nearest = points.first;
+    for (int i = 0; i + 1 < points.length; i++) {
+      final candidate = OffRouteDetector.nearestPointOnSegment(position, points[i], points[i + 1]);
+      if (position.horizontalDistanceTo(candidate) < position.horizontalDistanceTo(nearest)) nearest = candidate;
+    }
+    return nearest;
+  }
+
   static const int _segmentLookAhead = 3;
   static const double _segmentSwitchMarginMeters = 0.1;
 

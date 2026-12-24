@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:developer' as developer;
+import 'dart:math';
 import '../../models/ar_pose.dart';
 import '../../models/coordinate_transform.dart';
 import '../../models/destination.dart';
@@ -319,6 +320,26 @@ class NavigationService {
     _notifyUpdate();
   }
 
+  /// Visitors start by facing the poster, so the path is often behind them.
+  double? _pathBearing(NavigationSession? session) {
+    final transform = session?.transform;
+    final pose = session?.currentWorldPose;
+    final floorPosition = session?.currentFloorPosition;
+    final route = _activeRoute;
+    final heading = pose?.rotation.headingRadians;
+    if (transform == null || pose == null || floorPosition == null || route == null || heading == null) return null;
+
+    final target = transform.transformFloorToAR(
+      _navigationState == NavigationState.offRoute
+          ? RouteProjector.nearestPoint(floorPosition, route)
+          : RouteProjector.pointAhead(floorPosition, route, _currentWaypointIndex, 2.0),
+    );
+    if (target.horizontalDistanceTo(pose.position) < 0.5) return null;
+    final targetHeading = atan2(pose.position.x - target.x, pose.position.z - target.z);
+    final bearing = heading - targetHeading;
+    return atan2(sin(bearing), cos(bearing));
+  }
+
   void _notifyUpdate() {
     final locSession = _localizationService.currentSession;
     _currentSession = NavigationSession(
@@ -338,6 +359,7 @@ class NavigationService {
       nextInstruction: _currentInstruction,
       distanceToTurnMeters: _distanceToTurnMeters,
       distanceRemainingMeters: _distanceRemainingMeters,
+      pathBearingRadians: _pathBearing(locSession),
       distanceTraveledMeters: locSession?.distanceTraveledMeters ?? 0.0,
       timestamp: DateTime.now().millisecondsSinceEpoch,
     );

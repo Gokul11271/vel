@@ -3,6 +3,7 @@ import 'package:pathlume/models/ar_pose.dart';
 import 'package:pathlume/models/ar_tracking_state.dart';
 import 'package:pathlume/models/navigation_node.dart';
 import 'package:pathlume/models/registration_state.dart';
+import 'package:pathlume/navigation_core/a_star.dart';
 import 'package:pathlume/navigation_core/registration_engine.dart';
 
 void main() {
@@ -137,6 +138,36 @@ void main() {
       expect(res.success, isTrue);
       expect(res.node, isNotNull);
       expect(engine.capturedNodes.length, equals(2));
+    });
+
+    // Walks out along z = 0 for 10 m, crosses over, and back along z = gap.
+    double routeBackToStart(double gap) {
+      engine.setStartPoint(const ARPose(position: Vector3D(x: 0, y: 0, z: 0)));
+      engine.startWalking();
+      for (final x in [2.0, 4.0, 6.0, 8.0, 10.0]) {
+        engine.addNode(position: Vector3D(x: x, y: 0, z: 0));
+      }
+      engine.addNode(position: Vector3D(x: 11, y: 0, z: gap));
+      for (final x in [9.0, 7.0, 5.0, 3.0]) {
+        engine.addNode(position: Vector3D(x: x, y: 0, z: gap));
+      }
+      engine.markDestination(position: engine.capturedNodes.last.position, name: 'Room');
+      final graph = engine.finishAndProcessGraph()!;
+      return AStarPathfinder()
+          .findPath(
+            graph: graph,
+            startNodeId: engine.capturedNodes.first.nodeId,
+            targetNodeId: engine.capturedDestinations.first.nodeId,
+          )!
+          .totalDistance;
+    }
+
+    test('walking back through the same corridor gives a direct route', () {
+      expect(routeBackToStart(0.3), lessThan(5));
+    });
+
+    test('paths on two sides of a wall are not joined', () {
+      expect(routeBackToStart(1.0), greaterThan(18));
     });
   });
 }
