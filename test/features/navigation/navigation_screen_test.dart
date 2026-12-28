@@ -119,25 +119,25 @@ void main() {
   testWidgets('guides a visitor from the poster and releases the camera on exit', (tester) async {
     await open(tester);
     expect(find.text('Stand at the start poster'), findsOneWidget);
-    expect(find.text('I AM FACING THE POSTER'), findsNothing);
+    expect(find.text('I am facing the poster'), findsNothing);
 
     sendPose(0, 0, state: 'STOPPED');
     sendPose(0, 0);
     await settle(tester);
-    await tester.tap(find.text('I AM FACING THE POSTER'));
+    await tester.tap(find.text('I am facing the poster'));
     await settle(tester);
     sendPose(0, 0);
     await settle(tester);
 
-    expect(find.text('GO STRAIGHT'), findsOneWidget);
-    expect(find.text('Turn Right in 6 m'), findsOneWidget);
+    expect(find.text('Go straight'), findsOneWidget);
+    expect(find.text('Turn right in 6 m'), findsOneWidget);
     expect(calls.where((c) => c.method == 'updateNavigationRoute'), isNotEmpty);
 
     for (int i = 0; i < 20; i++) {
       sendPose(0, -4);
       await tester.pump(const Duration(milliseconds: 10));
     }
-    expect(find.text('TURN RIGHT'), findsOneWidget);
+    expect(find.text('Turn right'), findsOneWidget);
 
     calls.clear();
     await tester.pumpWidget(const SizedBox());
@@ -152,7 +152,7 @@ void main() {
     expect(find.text('The AR camera could not be started.'), findsOneWidget);
 
     sessionStarts = true;
-    await tester.tap(find.text('TRY AGAIN'));
+    await tester.tap(find.text('Try again'));
     await settle(tester);
     expect(find.text('Stand at the start poster'), findsOneWidget);
     expect(tester.takeException(), isNull);

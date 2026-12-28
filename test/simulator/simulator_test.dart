@@ -20,32 +20,32 @@ void main() {
     await open(tester);
     await createFloor(tester);
     await mapTo(tester, toRoom101, 'Room 101');
-    await tap(tester, find.text('SAVE ROUTE & GENERATE QR'));
-    expect(find.text('Floor QR & Unique Route Code'), findsOneWidget);
+    await tap(tester, find.text('Save and create QR code'));
+    expect(find.text('Start poster'), findsOneWidget);
     final firstCode = sim.world.posterPayload;
     expect(firstCode, isNotNull);
     // Short texts give large squares that a camera reads easily.
     expect(QrCode.fromData(data: firstCode!, errorCorrectLevel: QrErrorCorrectLevel.M).moduleCount, lessThanOrEqualTo(33));
 
     await goHome(tester);
-    expect(find.textContaining('1 Floors'), findsOneWidget);
+    expect(find.textContaining('1 floor'), findsOneWidget);
     expect(await navigateTo(tester, 'Room 101'), 'Reached the end of the arrows.');
     expect(sim.world.distanceToRoom('Room 101'), lessThan(0.6));
-    expect(find.text('YOU HAVE ARRIVED!'), findsOneWidget);
-    await tap(tester, find.text('DONE'));
+    expect(find.text('You have arrived'), findsOneWidget);
+    await tap(tester, find.text('Done'));
     await goHome(tester);
 
     // Second round, on the same floor but to another room.
     await tap(tester, find.text('Test building'));
-    await tap(tester, find.text('RE-REGISTER FLOOR'));
+    await tap(tester, find.text('Map again'));
     await mapTo(tester, toRoom102, 'Room 102');
-    await tap(tester, find.text('SAVE ROUTE & GENERATE QR'));
+    await tap(tester, find.text('Save and create QR code'));
     expect(sim.world.posterPayload, isNot(firstCode));
 
     await goHome(tester);
     expect(await navigateTo(tester, 'Room 102'), 'Reached the end of the arrows.');
     expect(sim.world.distanceToRoom('Room 102'), lessThan(0.6));
-    await tap(tester, find.text('DONE'));
+    await tap(tester, find.text('Done'));
     expect(sim.world.problems, isEmpty);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
@@ -56,23 +56,23 @@ void main() {
     await open(tester);
     await createFloor(tester);
     await mapTo(tester, toRoom102, 'Room 102');
-    await tap(tester, find.text('SAVE ROUTE & GENERATE QR'));
+    await tap(tester, find.text('Save and create QR code'));
     final code = sim.world.posterPayload;
     await goHome(tester);
 
     await tap(tester, find.text('Test building'));
-    await tap(tester, find.text('RE-REGISTER FLOOR'));
+    await tap(tester, find.text('Map again'));
     sim.world.standAtPoster();
     await wait(tester);
-    await tap(tester, find.textContaining('ADD START NODE'));
-    await tap(tester, find.text('SAVE ROUTE & GENERATE QR'));
+    await tap(tester, find.text('Add start point'));
+    await tap(tester, find.text('Save and create QR code'));
     expect(find.textContaining('Add at least one destination'), findsOneWidget);
     expect(sim.world.newestPayload, code);
 
     // The walk can go on after the message.
     await walkTo(tester, 0, 3);
     await tap(tester, addNode);
-    expect(find.text('+ ADD NODE (2)'), findsOneWidget);
+    expect(find.text('Add point 2'), findsOneWidget);
 
     await goHome(tester);
     expect(await navigateTo(tester, 'Room 102'), 'Reached the end of the arrows.');
@@ -83,18 +83,18 @@ void main() {
     await open(tester);
     await createFloor(tester);
     await mapTo(tester, toRoom102, 'Room 102');
-    await tap(tester, find.text('SAVE ROUTE & GENERATE QR'));
+    await tap(tester, find.text('Save and create QR code'));
     await goHome(tester);
     sim.world.hangNewCodes = false;
     await tap(tester, find.text('Test building'));
-    await tap(tester, find.text('RE-REGISTER FLOOR'));
+    await tap(tester, find.text('Map again'));
     await mapTo(tester, toRoom102, 'Room 102');
-    await tap(tester, find.text('SAVE ROUTE & GENERATE QR'));
+    await tap(tester, find.text('Save and create QR code'));
     expect(sim.world.newestPayload, isNot(sim.world.posterPayload));
     await goHome(tester);
 
     sim.world.standAtPoster();
-    await tap(tester, find.text('NAVIGATE'));
+    await tap(tester, find.text('Scan QR code'));
     await wait(tester);
     expect(find.textContaining('out of date'), findsOneWidget);
     sim.world.hangNewestCode();
@@ -107,14 +107,14 @@ void main() {
     await open(tester);
     await createFloor(tester);
     await mapTo(tester, toRoom102, 'Room 102');
-    await tap(tester, find.text('SAVE ROUTE & GENERATE QR'));
+    await tap(tester, find.text('Save and create QR code'));
     await goHome(tester);
     sim.world.standAtPoster();
-    await tap(tester, find.text('NAVIGATE'));
+    await tap(tester, find.text('Scan QR code'));
     await wait(tester);
     await tap(tester, find.text('Room 102'));
-    await tap(tester, find.text('START NAVIGATION'));
-    await tap(tester, find.text('I AM FACING THE POSTER'));
+    await tap(tester, find.text('Start navigation'));
+    await tap(tester, find.text('I am facing the poster'));
     final before = sim.session!.route;
     expect(before.length, greaterThan(1));
 
@@ -131,7 +131,7 @@ void main() {
     expect(result, 'Reached the end of the arrows.');
     expect(sim.world.distanceToRoom('Room 102'), lessThan(0.6));
     await wait(tester);
-    expect(find.text('YOU HAVE ARRIVED!'), findsOneWidget);
+    expect(find.text('You have arrived'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   }, timeout: const Timeout(Duration(minutes: 2)));
 

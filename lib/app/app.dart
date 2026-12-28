@@ -14,9 +14,10 @@ class PathlumeApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'PATHLUME AR',
+      title: 'PathLume',
       debugShowCheckedModeBanner: false,
-      theme: AppTheme.darkTheme,
+      theme: AppTheme.light,
+      darkTheme: AppTheme.dark,
       navigatorObservers: [routeObserver],
       home: HomeScreen(repository: repository),
     );

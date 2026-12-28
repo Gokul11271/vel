@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
+import '../../app/widgets.dart';
 import '../../services/android_ar_service.dart';
 import '../../services/ar_service.dart';
 import 'camera_lease.dart';
@@ -120,6 +121,24 @@ class _QrCameraState extends State<_QrCamera> {
     return MobileScanner(
       key: ObjectKey(controller),
       controller: controller,
+      errorBuilder: (context, error, _) => Center(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: error.errorCode == MobileScannerErrorCode.permissionDenied
+              ? const MessageCard(
+                  tone: Tone.error,
+                  icon: Icons.no_photography_outlined,
+                  title: 'Camera access is needed',
+                  text: 'Allow the camera for PathLume in the phone settings, or enter the code instead.',
+                )
+              : const MessageCard(
+                  tone: Tone.error,
+                  icon: Icons.error_outline,
+                  title: 'The camera could not be opened',
+                  text: 'Go back and try again, or enter the code instead.',
+                ),
+        ),
+      ),
       onDetect: (capture) {
         if (!widget.active) return;
         for (final barcode in capture.barcodes) {

@@ -73,32 +73,32 @@ Future<void> walkTo(WidgetTester tester, double x, double z) async {
   await wait(tester, 0.3);
 }
 
-final addNode = find.textContaining('ADD NODE');
+final addNode = find.textContaining('Add point');
 
 Future<void> mapTo(WidgetTester tester, List<(double, double)> points, String room) async {
   sim.world.standAtPoster();
   await wait(tester);
-  await tap(tester, find.textContaining('ADD START NODE'));
+  await tap(tester, find.text('Add start point'));
   for (final (x, z) in points) {
     await walkTo(tester, x, z);
     await tap(tester, addNode);
   }
-  await tap(tester, find.text('MARK DESTINATION'));
+  await tap(tester, find.text('Destination'));
   await tester.enterText(find.byType(TextField), room);
-  await tap(tester, find.text('SAVE DESTINATION'));
+  await tap(tester, find.text('Save destination'));
 }
 
 const toRoom101 = [(0.0, 3.0), (0.0, 6.0), (0.0, 9.0), (0.0, 12.0), (3.0, 12.0), (6.0, 12.0), (9.4, 12.0)];
 const toRoom102 = [(0.0, 3.0), (0.0, 6.0), (-3.0, 6.0), (-6.4, 6.0)];
 
 Future<void> createFloor(WidgetTester tester) async {
-  await tap(tester, find.text('REGISTER BUILDING'));
+  await tap(tester, find.text('Add building'));
   await tester.enterText(find.byType(TextFormField).first, 'Test building');
-  await tap(tester, find.text('CREATE BUILDING'));
-  if (find.text('ADD FLOOR').evaluate().isNotEmpty) await tap(tester, find.text('ADD FLOOR'));
+  await tap(tester, find.text('Create building'));
+  if (find.text('Add floor').evaluate().isNotEmpty) await tap(tester, find.text('Add floor'));
   await tester.enterText(find.byType(TextFormField).first, '0');
   await tester.enterText(find.byType(TextFormField).last, 'Ground');
-  await tap(tester, find.text('START FLOOR REGISTRATION'));
+  await tap(tester, find.text('Start mapping'));
 }
 
 Future<void> goHome(WidgetTester tester) async {
@@ -109,13 +109,13 @@ Future<void> goHome(WidgetTester tester) async {
 /// Scan the poster, choose [room], align and follow the arrows.
 Future<String> navigateTo(WidgetTester tester, String room) async {
   sim.world.standAtPoster();
-  await tap(tester, find.text('NAVIGATE'));
+  await tap(tester, find.text('Scan QR code'));
   await wait(tester);
   await tap(tester, find.text(room).first);
-  if (find.text('START NAVIGATION').evaluate().isNotEmpty) await tap(tester, find.text('START NAVIGATION'));
+  if (find.text('Start navigation').evaluate().isNotEmpty) await tap(tester, find.text('Start navigation'));
   await wait(tester);
-  await tap(tester, find.text('I AM FACING THE POSTER'));
-  expect(find.text('TURN AROUND'), findsOneWidget, reason: 'the path starts behind the visitor');
+  await tap(tester, find.text('I am facing the poster'));
+  expect(find.text('Turn around'), findsOneWidget, reason: 'the path starts behind the visitor');
 
   final follower = ArrowFollower(sim);
   for (int i = 0; i < 600; i++) {

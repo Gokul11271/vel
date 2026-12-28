@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
-import '../../../app/app_theme.dart';
+import '../../../app/widgets.dart';
 import '../../../models/floor.dart';
 
 class FloorQrScreen extends StatelessWidget {
@@ -20,225 +20,66 @@ class FloorQrScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final payloadString = floor.qrPayload;
-    final cloudColor = isInCloud == true ? Colors.greenAccent : Colors.orangeAccent;
-    final shortRouteCode = '${floor.buildingId}/${floor.floorId}';
-
+    final theme = Theme.of(context);
+    final routeCode = '${floor.buildingId}/${floor.floorId}';
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Floor QR & Unique Route Code'),
-      ),
+      appBar: AppBar(title: const Text('Start poster')),
       body: SafeArea(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24.0),
+          padding: const EdgeInsets.all(16),
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(
-                buildingName,
-                style: const TextStyle(
-                  fontSize: 22,
-                  fontWeight: FontWeight.bold,
+              Text(buildingName, style: theme.textTheme.headlineSmall, textAlign: TextAlign.center),
+              Text(floor.name, style: theme.textTheme.titleMedium, textAlign: TextAlign.center),
+              const SizedBox(height: 16),
+              Center(
+                // Always dark on white: scanners need the contrast.
+                child: Card(
                   color: Colors.white,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                floor.name,
-                style: const TextStyle(
-                  fontSize: 16,
-                  color: AppTheme.primaryCyan,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              const SizedBox(height: 20),
-
-              // High contrast QR Code card optimized for camera scanning
-              Container(
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: AppTheme.primaryCyan, width: 2),
-                ),
-                child: QrImageView(
-                  data: payloadString,
-                  version: QrVersions.auto,
-                  errorCorrectionLevel: QrErrorCorrectLevel.M,
-                  size: 240.0,
-                  backgroundColor: Colors.white,
-                ),
-              ),
-              const SizedBox(height: 20),
-
-              // Unique Route Access Code Card
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  color: AppTheme.cardDark,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: AppTheme.primaryCyan.withValues(alpha: 0.5), width: 1.5),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        const Row(
-                          children: [
-                            Icon(Icons.vpn_key_rounded, color: AppTheme.primaryCyan, size: 18),
-                            SizedBox(width: 8),
-                            Text(
-                              'UNIQUE ROUTE CODE',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.bold,
-                                color: AppTheme.primaryCyan,
-                                letterSpacing: 1.0,
-                              ),
-                            ),
-                          ],
-                        ),
-                        if (isInCloud != null) Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                          decoration: BoxDecoration(
-                            color: cloudColor.withValues(alpha: 0.2),
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(color: cloudColor, width: 1),
-                          ),
-                          child: Text(
-                            isInCloud! ? 'IN THE CLOUD' : 'ONLY ON THIS PHONE',
-                            style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.bold,
-                              color: cloudColor,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-
-                    // Display short Unique Route ID
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.5),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: Colors.white24),
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Text(
-                                  'Navigation Unique ID:',
-                                  style: TextStyle(color: Colors.white54, fontSize: 11),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  shortRouteCode,
-                                  style: const TextStyle(
-                                    color: Colors.amberAccent,
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.bold,
-                                    letterSpacing: 1.2,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          ElevatedButton.icon(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: AppTheme.primaryCyan,
-                              foregroundColor: Colors.black,
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                            ),
-                            onPressed: () {
-                              Clipboard.setData(ClipboardData(text: shortRouteCode));
-                              ScaffoldMessenger.of(context)..clearSnackBars()..showSnackBar(
-                                SnackBar(
-                                  content: Text('Copied Unique Route Code "$shortRouteCode" to clipboard!'),
-                                  backgroundColor: Colors.green.shade800,
-                                ),
-                              );
-                            },
-                            icon: const Icon(Icons.copy_rounded, size: 16),
-                            label: const Text('COPY ID', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                          ),
-                        ],
-                      ),
-                    ),
-
-                    const SizedBox(height: 12),
-                    Text(
-                      'Building: $buildingName (${floor.buildingId})',
-                      style: const TextStyle(color: Colors.white70, fontSize: 13),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'Floor: ${floor.name} (${floor.floorId})',
-                      style: const TextStyle(color: Colors.white70, fontSize: 13),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      'Full Payload: $payloadString',
-                      style: const TextStyle(
-                        color: Colors.white54,
-                        fontSize: 10,
-                        fontFamily: 'monospace',
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-
-              const SizedBox(height: 24),
-              Row(
-                children: [
-                  Expanded(
-                    child: ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppTheme.cardDark,
-                        foregroundColor: Colors.white,
-                      ),
-                      onPressed: () {
-                        Clipboard.setData(ClipboardData(text: payloadString));
-                        ScaffoldMessenger.of(context)..clearSnackBars()..showSnackBar(
-                          const SnackBar(
-                            content: Text('Copied full QR payload to clipboard.'),
-                          ),
-                        );
-                      },
-                      icon: const Icon(Icons.copy_all_rounded, size: 18),
-                      label: const Text('COPY PAYLOAD', style: TextStyle(fontSize: 12)),
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: QrImageView(
+                      data: floor.qrPayload,
+                      version: QrVersions.auto,
+                      errorCorrectionLevel: QrErrorCorrectLevel.M,
+                      size: 240,
+                      backgroundColor: Colors.white,
                     ),
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(
-                        side: const BorderSide(color: AppTheme.primaryCyan),
-                      ),
-                      onPressed: () {
-                        ScaffoldMessenger.of(context)..clearSnackBars()..showSnackBar(
-                          SnackBar(
-                            content: Text('Route Access Code: $shortRouteCode\nPayload: $payloadString'),
-                          ),
-                        );
-                      },
-                      icon: const Icon(Icons.share_rounded, color: AppTheme.primaryCyan, size: 18),
-                      label: const Text('SHARE', style: TextStyle(color: AppTheme.primaryCyan, fontSize: 12)),
-                    ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              const MessageCard(
+                icon: Icons.push_pin_outlined,
+                title: 'Hang it where you started',
+                text: 'Put it on the wall you faced when you added the start point, at the same height as your phone.',
+              ),
+              if (isInCloud == false) ...[
+                const SizedBox(height: 16),
+                const MessageCard(
+                  tone: Tone.attention,
+                  icon: Icons.cloud_off_outlined,
+                  title: 'Only on this phone',
+                  text: 'The map was not uploaded, so other phones cannot use this QR code yet. '
+                      'Check the internet connection and map the floor again.',
+                ),
+              ],
+              const SizedBox(height: 16),
+              Card(
+                margin: EdgeInsets.zero,
+                child: ListTile(
+                  title: const Text('Route code'),
+                  subtitle: Text(routeCode),
+                  trailing: IconButton(
+                    icon: const Icon(Icons.copy),
+                    tooltip: 'Copy the route code',
+                    onPressed: () {
+                      Clipboard.setData(ClipboardData(text: routeCode));
+                      showMessage(context, 'Route code copied');
+                    },
                   ),
-                ],
+                ),
               ),
             ],
           ),

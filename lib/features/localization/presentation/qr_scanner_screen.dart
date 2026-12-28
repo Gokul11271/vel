@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import '../../../app/app_theme.dart';
+import '../../../app/widgets.dart';
 import '../../../core/platform/ar_platform.dart';
 import '../../../models/navigation_graph.dart';
 import '../../../models/qr_payload.dart';
@@ -39,7 +39,7 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
     setState(() {
       _isProcessing = true;
       _errorMessage = null;
-      _statusMessage = '✓ QR code detected';
+      _statusMessage = 'QR code found';
     });
 
     final payload = QRPayload.deserialize(rawContent);
@@ -49,7 +49,7 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
         setState(() {
           _isProcessing = false;
           _statusMessage = null;
-          _errorMessage = 'Invalid QR code format. Enter code like B001/F001 or full PATHLUME_V1 string.';
+          _errorMessage = 'This is not a PathLume QR code.';
         });
       }
       return;
@@ -60,7 +60,7 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
         setState(() {
           _isProcessing = false;
           _statusMessage = null;
-          _errorMessage = 'QR belongs to a different building (${payload.buildingId}).';
+          _errorMessage = 'This QR code belongs to a different building.';
         });
       }
       return;
@@ -71,7 +71,7 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
         setState(() {
           _isProcessing = false;
           _statusMessage = null;
-          _errorMessage = 'QR belongs to a different floor (${payload.floorId}).';
+          _errorMessage = 'This QR code belongs to a different floor.';
         });
       }
       return;
@@ -79,7 +79,7 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
 
     if (mounted) {
       setState(() {
-        _statusMessage = '☁ Fetching floor route (${payload.buildingId} / ${payload.floorId}) from cloud...';
+        _statusMessage = 'Loading the map';
       });
     }
 
@@ -91,7 +91,7 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
           setState(() {
             _isProcessing = false;
             _statusMessage = null;
-            _errorMessage = 'Floor route not found in cloud.';
+            _errorMessage = 'The map of this floor was not found. Check the internet connection and scan again.';
           });
         }
         return;
@@ -104,7 +104,7 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
           setState(() {
             _isProcessing = false;
             _statusMessage = null;
-            _errorMessage = 'QR and route data do not match.';
+            _errorMessage = 'The map does not match this QR code.';
           });
         }
         return;
@@ -139,7 +139,7 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
           setState(() {
             _isProcessing = false;
             _statusMessage = null;
-            _errorMessage = 'Downloaded route data is invalid: ${valResult.errors.join("; ")}';
+            _errorMessage = 'The map of this floor is damaged. It must be mapped again.';
           });
         }
         return;
@@ -150,7 +150,7 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
           setState(() {
             _isProcessing = false;
             _statusMessage = null;
-            _errorMessage = 'No destinations registered for this floor.';
+            _errorMessage = 'This floor has no destinations yet.';
           });
         }
         return;
@@ -158,7 +158,7 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
 
       if (mounted) {
         setState(() {
-          _statusMessage = '✓ ${floor.name} route loaded! Select destination';
+          _statusMessage = '${floor.name} loaded';
         });
       }
 
@@ -172,213 +172,54 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
         setState(() {
           _isProcessing = false;
           _statusMessage = null;
-          _errorMessage = 'Unable to connect to PATHLUME cloud.';
+          _errorMessage = 'The map could not be loaded. Check the internet connection and scan again.';
         });
       }
     }
   }
 
-  void _showManualInputDialog() {
-    final defaultBId = widget.buildingId ?? 'B001';
-    final defaultFId = widget.floorId ?? 'F001';
-    final textController = TextEditingController(
-      text: '$defaultBId/$defaultFId',
-    );
-
-    showDialog(
-      context: context,
-      builder: (context) {
-        return StatefulBuilder(
-          builder: (context, setDialogState) {
-            return AlertDialog(
-              backgroundColor: AppTheme.cardDark,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-              title: const Row(
-                children: [
-                  Icon(Icons.vpn_key_rounded, color: AppTheme.primaryCyan),
-                  SizedBox(width: 10),
-                  Text('Enter Route Code Manually', style: TextStyle(color: Colors.white, fontSize: 16)),
-                ],
-              ),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Enter your building and floor unique ID (e.g. B001/F001 or PATHLUME_V1|B001|F001|O001):',
-                    style: TextStyle(color: Colors.white70, fontSize: 13),
-                  ),
-                  const SizedBox(height: 12),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(foregroundColor: AppTheme.primaryCyan),
-                        onPressed: () {
-                          setDialogState(() {
-                            textController.text = '$defaultBId/$defaultFId';
-                          });
-                        },
-                        icon: const Icon(Icons.numbers_rounded, size: 14),
-                        label: Text('$defaultBId/$defaultFId', style: const TextStyle(fontSize: 12)),
-                      ),
-                      OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(foregroundColor: Colors.white70),
-                        onPressed: () {
-                          setDialogState(() {
-                            textController.text = 'PATHLUME_V1|$defaultBId|$defaultFId|O001';
-                          });
-                        },
-                        icon: const Icon(Icons.qr_code_2_rounded, size: 14),
-                        label: const Text('V1 QR Format', style: TextStyle(fontSize: 12)),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  TextField(
-                    controller: textController,
-                    style: const TextStyle(color: Colors.white),
-                    maxLines: 2,
-                    decoration: InputDecoration(
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        borderSide: const BorderSide(color: Colors.white30),
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        borderSide: const BorderSide(color: AppTheme.primaryCyan),
-                      ),
-                      labelText: 'Route Code / Unique Payload',
-                      labelStyle: const TextStyle(color: Colors.white70),
-                    ),
-                  ),
-                ],
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  child: const Text('CANCEL', style: TextStyle(color: Colors.white54)),
-                ),
-                ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppTheme.primaryCyan,
-                    foregroundColor: Colors.black,
-                  ),
-                  onPressed: () {
-                    final code = textController.text.trim();
-                    if (code.isNotEmpty) {
-                      Navigator.of(context).pop();
-                      _validateAndReturn(code);
-                    }
-                  },
-                  icon: const Icon(Icons.cloud_download_rounded, size: 18),
-                  label: const Text('FETCH & NAVIGATE'),
-                ),
-              ],
-            );
-          },
-        );
-      },
-    );
+  Future<void> _showManualInputDialog() async {
+    final code = await showDialog<String>(context: context, builder: (_) => const _CodeDialog());
+    if (code != null && code.isNotEmpty && mounted) await _validateAndReturn(code);
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: Text(widget.floorName != null ? 'Scan Floor QR: ${widget.floorName}' : 'Scan Floor QR'),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.edit_note_rounded),
-            onPressed: _showManualInputDialog,
-            tooltip: 'Manual QR Payload Input',
-          ),
-        ],
-      ),
+      appBar: AppBar(title: const Text('Scan the start poster')),
       body: Stack(
         children: [
           ARPlatform.instance.buildQrCamera(active: !_isProcessing, onCode: _handleCode),
-
           SafeArea(
             child: Padding(
-              padding: const EdgeInsets.all(24.0),
+              padding: const EdgeInsets.all(16),
               child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: AppTheme.cardDark.withValues(alpha: 0.9),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: const Text(
-                      'Point camera at the official Floor Origin QR code to align navigation.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: Colors.white, fontSize: 13),
-                    ),
+                  MessageCard(
+                    icon: Icons.qr_code_scanner,
+                    title: 'Point the camera at the QR code',
+                    text: widget.floorName == null
+                        ? 'It hangs where your route starts.'
+                        : 'Use the poster of ${widget.floorName}.',
                   ),
                   const Spacer(),
-
                   if (_statusMessage != null) ...[
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: Colors.green.shade900.withValues(alpha: 0.95),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: Colors.greenAccent),
-                      ),
-                      child: Row(
-                        children: [
-                          const SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2, color: Colors.greenAccent),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Text(
-                              _statusMessage!,
-                              style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold),
-                            ),
-                          ),
-                        ],
-                      ),
+                    MessageCard(
+                      tone: Tone.primary,
+                      title: _statusMessage!,
+                      children: const [LinearProgressIndicator()],
                     ),
                     const SizedBox(height: 16),
                   ],
-
                   if (_errorMessage != null) ...[
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: Colors.red.shade900.withValues(alpha: 0.95),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Row(
-                        children: [
-                          const Icon(Icons.error_outline_rounded, color: Colors.white),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              _errorMessage!,
-                              style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+                    MessageCard(tone: Tone.error, icon: Icons.error_outline, title: _errorMessage!),
                     const SizedBox(height: 16),
                   ],
-
-                  ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(backgroundColor: AppTheme.primaryCyan, foregroundColor: Colors.black),
+                  FilledButton.tonalIcon(
                     onPressed: _showManualInputDialog,
-                    icon: const Icon(Icons.keyboard_alt_rounded),
-                    label: const Text('ENTER QR MANUALLY'),
+                    icon: const Icon(Icons.keyboard_outlined),
+                    label: const Text('Enter the code instead'),
                   ),
                 ],
               ),
@@ -390,3 +231,41 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
   }
 }
 
+class _CodeDialog extends StatefulWidget {
+  const _CodeDialog();
+
+  @override
+  State<_CodeDialog> createState() => _CodeDialogState();
+}
+
+class _CodeDialogState extends State<_CodeDialog> {
+  final _code = TextEditingController();
+
+  @override
+  void dispose() {
+    _code.dispose();
+    super.dispose();
+  }
+
+  void _submit() => Navigator.of(context).pop(_code.text.trim());
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: const Text('Enter the route code'),
+        content: TextField(
+          controller: _code,
+          autofocus: true,
+          autocorrect: false,
+          decoration: const InputDecoration(
+            labelText: 'Route code',
+            helperText: 'Shown under the QR code, for example B001/F001',
+            helperMaxLines: 2,
+          ),
+          onSubmitted: (_) => _submit(),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
+          FilledButton(onPressed: _submit, child: const Text('Continue')),
+        ],
+      );
+}

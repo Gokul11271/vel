@@ -18,6 +18,8 @@ class NativeARView(
     }
 
     private val glSurfaceView: GLSurfaceView = GLSurfaceView(context).apply {
+        // Nobody touches the screen while walking; it must not switch off.
+        keepScreenOn = true
         preserveEGLContextOnPause = true
         setEGLContextClientVersion(2)
         setEGLConfigChooser(8, 8, 8, 8, 16, 0)

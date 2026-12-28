@@ -94,8 +94,7 @@ void main() {
     });
     await tester.pump();
 
-    expect(find.text('Science Complex'), findsOneWidget);
-    expect(find.text('Ground Floor'), findsOneWidget);
+    expect(find.text('Science Complex · Ground Floor'), findsOneWidget);
     expect(find.text('Room 101'), findsOneWidget);
     expect(find.text('AI Lab'), findsOneWidget);
   });
@@ -118,7 +117,7 @@ void main() {
     expect(find.text('Room 101'), findsNothing);
   });
 
-  testWidgets('Tapping destination opens READY TO NAVIGATE modal', (WidgetTester tester) async {
+  testWidgets('Tapping destination asks before starting', (WidgetTester tester) async {
     await tester.runAsync(() async {
       await tester.pumpWidget(buildWidget('flr_ui', 'Ground Floor'));
       // The maps come from real files, which can be slow on a busy computer.
@@ -132,8 +131,8 @@ void main() {
     await tester.tap(find.text('Room 101'));
     await tester.pump();
 
-    expect(find.text('READY TO NAVIGATE'), findsOneWidget);
-    expect(find.text('START NAVIGATION'), findsWidgets);
+    expect(find.text('Go to Room 101'), findsOneWidget);
+    expect(find.text('Start navigation'), findsWidgets);
   });
 
   testWidgets('Empty floor displays empty state card', (WidgetTester tester) async {
@@ -147,7 +146,7 @@ void main() {
     });
     await tester.pump();
 
-    expect(find.text('No Destinations Registered'), findsOneWidget);
-    expect(find.text('GO BACK TO FLOOR DETAILS'), findsOneWidget);
+    expect(find.text('No destinations yet'), findsOneWidget);
+    expect(find.text('Go back'), findsOneWidget);
   });
 }

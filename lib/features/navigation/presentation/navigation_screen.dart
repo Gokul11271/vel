@@ -2,7 +2,8 @@ import 'dart:async';
 import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import '../../../app/app_theme.dart';
+import 'package:flutter/services.dart';
+import '../../../app/widgets.dart';
 import '../../../core/platform/ar_platform.dart';
 import '../../../models/destination.dart';
 import '../../../models/localization_state.dart';
@@ -16,6 +17,7 @@ import '../../../services/qr/qr_localization_provider.dart';
 import '../../../services/qr/simulated_qr_localization_provider.dart';
 import '../../../services/repositories/building_repository.dart';
 import '../../../services/simulated_ar_service.dart';
+import 'destination_list.dart';
 import 'navigation_diagnostics_screen.dart';
 import '../../localization/presentation/qr_scanner_screen.dart';
 
@@ -54,6 +56,7 @@ class _NavigationScreenState extends State<NavigationScreen> {
   late LocalizationService _localizationService;
   late NavigationService _navigationService;
 
+  late Destination _destination = widget.destination;
   NavigationSession? _session;
   QRPayload? _scannedPayload;
   StreamSubscription<NavigationSession>? _navSessionSub;
@@ -94,11 +97,10 @@ class _NavigationScreenState extends State<NavigationScreen> {
     );
 
     _navSessionSub = _navigationService.sessionStream.listen((session) {
-      if (mounted) {
-        setState(() {
-          _session = session;
-        });
-      }
+      if (!mounted) return;
+      final hadArrived = _hasArrived;
+      setState(() => _session = session);
+      if (_hasArrived && !hadArrived) HapticFeedback.heavyImpact();
     });
 
     _locStateSub = _localizationService.stateStream.listen((locState) {
@@ -156,12 +158,16 @@ class _NavigationScreenState extends State<NavigationScreen> {
   Future<void> _startNavigationOnce() async {
     if (_navigationStarted) return;
     _navigationStarted = true;
-    await _navigationService.startNavigation(
-      buildingId: widget.buildingId,
-      floorId: widget.floorId,
-      destinationId: widget.destination.destinationId,
-    );
+    await _navigateToDestination();
   }
+
+  Future<void> _navigateToDestination() => _navigationService.startNavigation(
+        buildingId: widget.buildingId,
+        floorId: widget.floorId,
+        destinationId: _destination.destinationId,
+      );
+
+  bool get _hasArrived => _session?.navigationState == NavigationState.arrived;
 
   String? get _errorText {
     if (_startError != null) return _startError;
@@ -169,7 +175,7 @@ class _NavigationScreenState extends State<NavigationScreen> {
       return _localizationService.errorMessage ?? 'Could not find your position.';
     }
     if (_session?.navigationState == NavigationState.error) {
-      return 'No walkable route to ${widget.destination.name} was found.';
+      return 'No walkable route to ${_destination.name} was found.';
     }
     return null;
   }
@@ -218,109 +224,95 @@ class _NavigationScreenState extends State<NavigationScreen> {
   }
 
   Future<bool> _confirmExitNavigation() async {
-    if (_session?.navigationState == NavigationState.arrived) {
-      _navigationService.stopNavigation();
-      return true;
-    }
-    final shouldStop = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Stop Navigation?'),
-        content: Text('Are you sure you want to end active navigation to "${widget.destination.name}"?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('CANCEL'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('STOP NAVIGATION'),
-          ),
-        ],
-      ),
-    );
-    if (shouldStop == true) {
+    if (_hasArrived ||
+        await askUser(
+          context,
+          title: 'Stop navigation?',
+          text: 'The arrows to ${_destination.name} disappear.',
+          confirm: 'Stop',
+          cancel: 'Keep going',
+        )) {
       _navigationService.stopNavigation();
       return true;
     }
     return false;
   }
 
+  Future<void> _exit() async {
+    if (await _confirmExitNavigation() && mounted) Navigator.of(context).pop();
+  }
+
+  /// The phone still knows where it is, so there is no need to scan again.
+  Future<void> _goToAnotherRoom() async {
+    final others = [
+      for (final d in await widget.repository.getDestinations(widget.buildingId, widget.floorId))
+        if (d.destinationId != _destination.destinationId) d,
+    ];
+    if (!mounted) return;
+    if (others.isEmpty) return showMessage(context, 'This floor has no other destinations.');
+    final chosen = await showModalBottomSheet<Destination>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (context) => SizedBox(
+        height: MediaQuery.sizeOf(context).height * 0.7,
+        child: DestinationList(destinations: others, onSelected: Navigator.of(context).pop),
+      ),
+    );
+    if (chosen == null || !mounted) return;
+    setState(() => _destination = chosen);
+    await _navigateToDestination();
+  }
+
   @override
   Widget build(BuildContext context) {
     return PopScope(
       canPop: false,
-      onPopInvokedWithResult: (didPop, result) async {
-        if (didPop) return;
-        final shouldPop = await _confirmExitNavigation();
-        if (shouldPop && context.mounted) {
-          Navigator.of(context).pop();
-        }
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _exit();
       },
       child: Scaffold(
         appBar: AppBar(
-          title: Text('AR Nav: ${widget.destination.name}'),
-          actions: [
-            if (kDebugMode) Row(
-              children: [
-                const Text('TEST', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold)),
-                Switch(
-                  value: _isTestMode,
-                  onChanged: _toggleTestMode,
-                  activeThumbColor: AppTheme.primaryCyan,
-                ),
-              ],
-            ),
-            if (kDebugMode) IconButton(
-              icon: const Icon(Icons.bug_report_rounded),
-              onPressed: () {
-                Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => NavigationDiagnosticsScreen(
-                      buildingName: widget.buildingName,
-                      floorName: widget.floorName,
-                      navigationService: _navigationService,
-                    ),
-                  ),
-                );
-              },
-              tooltip: 'Developer Diagnostics',
-            ),
-          ],
+          title: Text(_destination.name),
+          actions: [if (kDebugMode) _buildDeveloperMenu()],
         ),
         body: Stack(
           children: [
             _buildARView(),
-            if (_isLoading)
-              Container(
-                color: Colors.black87,
-                child: const Center(child: CircularProgressIndicator()),
-              ),
+            if (_isLoading) const Center(child: Card(child: Padding(
+              padding: EdgeInsets.all(24),
+              child: CircularProgressIndicator(),
+            ))),
             SafeArea(
               child: Padding(
-                padding: const EdgeInsets.all(20.0),
+                padding: const EdgeInsets.all(16),
                 child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Expanded(child: SingleChildScrollView(child: Column(children: [
-                    if (_isTestMode) _buildSimulationBadge(),
-                    if (_localizationService.state == LocalizationState.lost)
-                      _buildTrackingPausedWarning(),
-                    if (_errorText != null)
-                      _buildErrorCard(_errorText!)
-                    else if (_localizationService.state == LocalizationState.waitingForQrPose)
-                      _buildAlignCard()
-                    else if (_navigationStarted) ...[
-                      _buildLookAroundCard() ?? _buildTurnInstructionHeader(),
-                      const SizedBox(height: 16),
-                      _buildNavigationStateCard(),
-                    ],
-                    ]))),
-                    if (_session?.navigationState == NavigationState.arrived)
-                      _buildArrivalBanner(),
-                    if (_isTestMode) _buildSimulatedMovementControl(),
+                    Expanded(
+                      child: SingleChildScrollView(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          spacing: 8,
+                          children: [
+                            if (_isTestMode)
+                              const MessageCard(icon: Icons.science_outlined, title: 'Simulated walking, not real AR'),
+                            if (_localizationService.state == LocalizationState.lost)
+                              const MessageCard(
+                                tone: Tone.attention,
+                                icon: Icons.motion_photos_paused_outlined,
+                                title: 'The camera lost its position',
+                                text: 'Point it at the floor ahead and move slowly.',
+                              ),
+                            // Screen readers announce a new instruction by themselves.
+                            Semantics(liveRegion: true, child: _buildGuidance()),
+                          ],
+                        ),
+                      ),
+                    ),
                     const SizedBox(height: 16),
-                    _buildBottomControls(),
+                    if (_isTestMode) ...[_buildSimulatedStep(), const SizedBox(height: 8)],
+                    _hasArrived ? _buildArrival() : _buildBottomControls(),
                   ],
                 ),
               ),
@@ -333,104 +325,62 @@ class _NavigationScreenState extends State<NavigationScreen> {
 
   Widget _buildARView() => _isTestMode ? const SizedBox.shrink() : ARPlatform.instance.buildARView();
 
-  Widget _buildSimulationBadge() {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 12),
-      margin: const EdgeInsets.only(bottom: 12),
-      decoration: BoxDecoration(
-        color: Colors.amber.shade900.withValues(alpha: 0.9),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: Colors.amberAccent),
-      ),
-      child: const Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(Icons.science_rounded, color: Colors.amberAccent, size: 16),
-          SizedBox(width: 8),
-          Text(
-            'SIMULATION MODE ACTIVE (DEV TESTING ONLY)',
-            style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.white),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildTrackingPausedWarning() {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 12),
-      margin: const EdgeInsets.only(bottom: 12),
-      decoration: BoxDecoration(
-        color: Colors.orange.shade900.withValues(alpha: 0.9),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: Colors.orangeAccent),
-      ),
-      child: const Row(
-        children: [
-          Icon(Icons.warning_amber_rounded, color: Colors.orangeAccent, size: 18),
-          SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              'AR tracking paused. Point the camera at the floor ahead and move slowly.',
-              style: TextStyle(fontSize: 11, color: Colors.white),
+  Widget _buildDeveloperMenu() {
+    return PopupMenuButton<VoidCallback>(
+      tooltip: 'Developer tools',
+      onSelected: (action) => action(),
+      itemBuilder: (_) => [
+        PopupMenuItem(
+          value: () => Navigator.of(context).push(
+            MaterialPageRoute(
+              builder: (_) => NavigationDiagnosticsScreen(
+                buildingName: widget.buildingName,
+                floorName: widget.floorName,
+                navigationService: _navigationService,
+              ),
             ),
           ),
-        ],
-      ),
+          child: const Text('Diagnostics'),
+        ),
+        CheckedPopupMenuItem(
+          value: () => _toggleTestMode(!_isTestMode),
+          checked: _isTestMode,
+          child: const Text('Simulate walking'),
+        ),
+      ],
     );
   }
 
-  Widget _buildCard(Color border, List<Widget> children) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: AppTheme.cardDark,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: border, width: 1.5),
-      ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: children),
-    );
+  /// The one thing the visitor has to do now.
+  Widget _buildGuidance() {
+    final error = _errorText;
+    if (error != null) {
+      return MessageCard(tone: Tone.error, icon: Icons.error_outline, title: error, children: [
+        FilledButton.icon(onPressed: _retry, icon: const Icon(Icons.refresh), label: const Text('Try again')),
+      ]);
+    }
+    if (_localizationService.state == LocalizationState.waitingForQrPose) return _buildAlignCard();
+    if (!_navigationStarted || _hasArrived) return const SizedBox.shrink();
+    return _buildLookAroundCard() ?? _buildInstructionCard();
   }
 
   Widget _buildAlignCard() {
-    return _buildCard(AppTheme.primaryCyan, [
-      const Text(
-        'Stand at the start poster',
-        style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white),
-      ),
-      const SizedBox(height: 8),
-      const Text(
-        'Face the poster at arm\'s length, hold the phone upright and point it straight at the code. Then tap the button.',
-        style: TextStyle(fontSize: 14, color: Colors.white70),
-      ),
-      const SizedBox(height: 16),
-      ValueListenableBuilder<bool>(
-        valueListenable: _localizationService.canAlign,
-        builder: (context, ready, _) => SizedBox(
-          width: double.infinity,
-          child: ElevatedButton.icon(
+    return MessageCard(
+      tone: Tone.primary,
+      icon: Icons.center_focus_strong_outlined,
+      title: 'Stand at the start poster',
+      text: 'Face it at arm\'s length, hold the phone upright and point it straight at the code.',
+      children: [
+        ValueListenableBuilder<bool>(
+          valueListenable: _localizationService.canAlign,
+          builder: (context, ready, _) => FilledButton.icon(
             onPressed: ready ? _localizationService.confirmAlignment : null,
-            icon: const Icon(Icons.my_location_rounded),
-            label: Text(ready ? 'I AM FACING THE POSTER' : 'MOVE THE PHONE SLOWLY...'),
+            icon: const Icon(Icons.my_location),
+            label: Text(ready ? 'I am facing the poster' : 'Move the phone slowly...'),
           ),
         ),
-      ),
-    ]);
-  }
-
-  Widget _buildErrorCard(String message) {
-    return _buildCard(Colors.redAccent, [
-      Text(message, style: const TextStyle(fontSize: 15, color: Colors.white)),
-      const SizedBox(height: 16),
-      ElevatedButton.icon(
-        onPressed: _retry,
-        icon: const Icon(Icons.refresh_rounded),
-        label: const Text('TRY AGAIN'),
-      ),
-    ]);
+      ],
+    );
   }
 
   /// A turn is announced from this far away; before that the user goes straight.
@@ -440,311 +390,106 @@ class _NavigationScreenState extends State<NavigationScreen> {
   Widget? _buildLookAroundCard() {
     final isOffRoute = _session?.navigationState == NavigationState.offRoute;
     if (!isOffRoute && _session?.navigationState != NavigationState.navigating) return null;
-    final bearing = _session?.pathBearingRadians;
-    final degrees = (bearing ?? 0) * 180 / pi;
+    final degrees = (_session?.pathBearingRadians ?? 0) * 180 / pi;
     // Off the route, "go straight" and the turns of the route mean nothing.
     if (!isOffRoute && degrees.abs() < 50) return null;
     final (title, icon) = degrees.abs() < 50
-        ? ('GO BACK TO THE ARROWS', Icons.arrow_upward_rounded)
+        ? ('Go back to the arrows', Icons.arrow_upward)
         : degrees.abs() > 130
-            ? ('TURN AROUND', Icons.u_turn_left_rounded)
+            ? ('Turn around', Icons.u_turn_left)
             : degrees > 0
-                ? ('TURN TO YOUR RIGHT', Icons.turn_right_rounded)
-                : ('TURN TO YOUR LEFT', Icons.turn_left_rounded);
-    return _buildCard(Colors.amberAccent, [
-      Row(children: [
-        Icon(icon, size: 40, color: Colors.amberAccent),
-        const SizedBox(width: 16),
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white)),
-            Text(
-              isOffRoute
-                  ? 'You have left the route. Go back until you see the arrows on the floor.'
-                  : 'The path is not in front of you. Point the phone slightly down to see the arrows on the floor.',
-              style: const TextStyle(fontSize: 13, color: Colors.white70),
-            ),
-          ]),
-        ),
-      ]),
-    ]);
+                ? ('Turn to your right', Icons.turn_right)
+                : ('Turn to your left', Icons.turn_left);
+    return MessageCard(
+      tone: Tone.attention,
+      icon: icon,
+      title: title,
+      text: isOffRoute
+          ? 'You have left the route. Go back until you see the arrows on the floor.'
+          : 'The path is not in front of you. Point the phone slightly down to see the arrows on the floor.',
+    );
   }
 
-  Widget _buildTurnInstructionHeader() {
-    final nextInstruction = _session?.nextInstruction ?? TurnInstruction.straight;
+  Widget _buildInstructionCard() {
+    final next = _session?.nextInstruction ?? TurnInstruction.straight;
     final distanceToTurn = _session?.distanceToTurnMeters;
     final isTurnFarAway = distanceToTurn != null && distanceToTurn > _turnAnnounceMeters;
-    final instruction = isTurnFarAway ? TurnInstruction.straight : nextInstruction;
-    final dist = _session?.distanceRemainingMeters ?? 0.0;
-
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: AppTheme.cardDark,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppTheme.primaryCyan.withValues(alpha: 0.5), width: 1.5),
-        boxShadow: [
-          BoxShadow(
-            color: AppTheme.primaryCyan.withValues(alpha: 0.15),
-            blurRadius: 15,
-            spreadRadius: 2,
-          ),
-        ],
-      ),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: const BoxDecoration(
-              color: AppTheme.primaryCyan,
-              shape: BoxShape.circle,
-            ),
-            child: Icon(
-              _getInstructionIcon(instruction),
-              size: 36,
-              color: Colors.black,
-            ),
-          ),
-          const SizedBox(width: 16),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  instruction.displayName.toUpperCase(),
-                  style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.white,
-                  ),
-                ),
-                if (isTurnFarAway)
-                  Text(
-                    '${nextInstruction.displayName} in ${distanceToTurn.round()} m',
-                    style: const TextStyle(fontSize: 14, color: Colors.white70),
-                  ),
-                const SizedBox(height: 4),
-                Text(
-                  '${dist.toStringAsFixed(1)} meters remaining',
-                  style: const TextStyle(
-                    fontSize: 14,
-                    color: AppTheme.primaryCyan,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
+    final instruction = isTurnFarAway ? TurnInstruction.straight : next;
+    final remaining = (_session?.distanceRemainingMeters ?? 0).round();
+    return MessageCard(
+      icon: _getInstructionIcon(instruction),
+      title: _sentenceCase(instruction.displayName),
+      text: [
+        if (isTurnFarAway) '${_sentenceCase(next.displayName)} in ${distanceToTurn.round()} m',
+        '$remaining m to ${_destination.name}',
+      ].join('\n'),
     );
   }
 
-  IconData _getInstructionIcon(TurnInstruction inst) {
-    switch (inst) {
-      case TurnInstruction.straight:
-        return Icons.arrow_upward_rounded;
-      case TurnInstruction.slightLeft:
-        return Icons.turn_slight_left_rounded;
-      case TurnInstruction.left:
-        return Icons.turn_left_rounded;
-      case TurnInstruction.slightRight:
-        return Icons.turn_slight_right_rounded;
-      case TurnInstruction.right:
-        return Icons.turn_right_rounded;
-      case TurnInstruction.uTurn:
-        return Icons.u_turn_left_rounded;
-      case TurnInstruction.arriving:
-        return Icons.check_circle_rounded;
-    }
-  }
+  static String _sentenceCase(String text) => text[0] + text.substring(1).toLowerCase();
 
-  Widget _buildNavigationStateCard() {
-    final navState = _session?.navigationState ?? NavigationState.idle;
-    final locState = _localizationService.state;
+  IconData _getInstructionIcon(TurnInstruction instruction) => switch (instruction) {
+        TurnInstruction.straight => Icons.arrow_upward,
+        TurnInstruction.slightLeft => Icons.turn_slight_left,
+        TurnInstruction.left => Icons.turn_left,
+        TurnInstruction.slightRight => Icons.turn_slight_right,
+        TurnInstruction.right => Icons.turn_right,
+        TurnInstruction.uTurn => Icons.u_turn_left,
+        TurnInstruction.arriving => Icons.flag_outlined,
+      };
 
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: AppTheme.cardDark.withValues(alpha: 0.9),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: Colors.white12),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Expanded(child: _buildInfoItem('DESTINATION', widget.destination.name)),
-          const SizedBox(width: 12),
-          _buildInfoItem('NAV STATE', navState.displayName, _getNavStateColor(navState)),
-          const SizedBox(width: 12),
-          _buildInfoItem('AR TRACKING', locState.displayName, Colors.greenAccent),
-        ],
-      ),
-    );
-  }
-
-  Color _getNavStateColor(NavigationState state) {
-    switch (state) {
-      case NavigationState.navigating:
-        return Colors.greenAccent;
-      case NavigationState.arrived:
-        return AppTheme.primaryCyan;
-      case NavigationState.offRoute:
-      case NavigationState.relocalizing:
-        return Colors.amberAccent;
-      case NavigationState.error:
-        return Colors.redAccent;
-      default:
-        return Colors.white70;
-    }
-  }
-
-  Widget _buildInfoItem(String label, String val, [Color color = Colors.white]) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+  Widget _buildArrival() {
+    return MessageCard(
+      tone: Tone.primary,
+      icon: Icons.check_circle_outline,
+      title: 'You have arrived',
+      text: 'This is ${_destination.name}.',
       children: [
-        Text(label, style: const TextStyle(fontSize: 10, color: Colors.white54)),
-        const SizedBox(height: 2),
-        Text(
-          val,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: color),
+        OutlinedButton.icon(
+          onPressed: _goToAnotherRoom,
+          icon: const Icon(Icons.alt_route),
+          label: const Text('Go to another room'),
         ),
+        const SizedBox(height: 8),
+        FilledButton(onPressed: _exit, child: const Text('Done')),
       ],
     );
   }
 
-  Widget _buildArrivalBanner() {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(18),
-      margin: const EdgeInsets.only(bottom: 16),
-      decoration: BoxDecoration(
-        color: Colors.green.shade900.withValues(alpha: 0.95),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.greenAccent),
-      ),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              const Icon(Icons.stars_rounded, color: Colors.amberAccent, size: 36),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'YOU HAVE ARRIVED!',
-                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white),
-                    ),
-                    Text(
-                      'Destination (${widget.destination.name}) reached.',
-                      style: const TextStyle(fontSize: 12, color: Colors.white70),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.greenAccent,
-                foregroundColor: Colors.black,
-                padding: const EdgeInsets.symmetric(vertical: 12),
-              ),
-              onPressed: () {
-                _navigationService.stopNavigation();
-                Navigator.of(context).pop();
-              },
-              icon: const Icon(Icons.check_circle_rounded),
-              label: const Text('DONE', style: TextStyle(fontWeight: FontWeight.bold)),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildSimulatedMovementControl() {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: Colors.blueGrey.shade900.withValues(alpha: 0.9),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          const Text('SIMULATE USER STEP:', style: TextStyle(fontSize: 11, color: Colors.white70)),
-          ElevatedButton.icon(
-            style: ElevatedButton.styleFrom(backgroundColor: AppTheme.accentBlue),
-            onPressed: () {
-              if (_arService is SimulatedARService) {
-                (_arService as SimulatedARService).advanceSimulatedPose();
-              }
-            },
-            icon: const Icon(Icons.directions_walk_rounded, size: 16),
-            label: const Text('WALK FORWARD', style: TextStyle(fontSize: 11)),
-          ),
-        ],
-      ),
+  Widget _buildSimulatedStep() {
+    return FilledButton.tonalIcon(
+      onPressed: () {
+        final service = _arService;
+        if (service is SimulatedARService) service.advanceSimulatedPose();
+      },
+      icon: const Icon(Icons.directions_walk),
+      label: const Text('Simulate one step'),
     );
   }
 
   Future<void> _confirmRealign() async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Go back to the start poster?'),
-        content: const Text(
-          'Re-align if the arrows no longer match the corridor. It only works at the start poster you scanned.',
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('CANCEL')),
-          ElevatedButton(onPressed: () => Navigator.of(context).pop(true), child: const Text('RE-ALIGN')),
-        ],
-      ),
+    final confirmed = await askUser(
+      context,
+      title: 'Go back to the start poster?',
+      text: 'Line up again if the arrows no longer match the corridor. This only works at the poster you scanned.',
+      confirm: 'I am at the poster',
     );
-    if (confirmed == true && mounted) await _localizationService.requestRelocalization();
+    if (confirmed && mounted) await _localizationService.requestRelocalization();
   }
 
   Widget _buildBottomControls() {
-    return Row(
-      children: [
-        Expanded(
-          child: OutlinedButton.icon(
-            style: OutlinedButton.styleFrom(
-              padding: const EdgeInsets.all(16),
-              side: const BorderSide(color: AppTheme.primaryCyan),
-            ),
-            onPressed: _navigationStarted ? _confirmRealign : null,
-            icon: const Icon(Icons.my_location_rounded, color: AppTheme.primaryCyan),
-            label: const Text('RE-ALIGN', style: TextStyle(color: AppTheme.primaryCyan)),
-          ),
+    return Row(children: [
+      Expanded(
+        child: FilledButton.tonalIcon(
+          onPressed: _navigationStarted ? _confirmRealign : null,
+          icon: const Icon(Icons.my_location),
+          label: const Text('Line up again'),
         ),
-        const SizedBox(width: 12),
-        ElevatedButton.icon(
-          style: ElevatedButton.styleFrom(
-            backgroundColor: Colors.red.shade900,
-            foregroundColor: Colors.white,
-            padding: const EdgeInsets.all(16),
-          ),
-          onPressed: () async {
-            final shouldExit = await _confirmExitNavigation();
-            if (shouldExit && mounted) {
-              Navigator.of(context).pop();
-            }
-          },
-          icon: const Icon(Icons.stop_rounded),
-          label: const Text('EXIT NAV'),
-        ),
-      ],
-    );
+      ),
+      const SizedBox(width: 8),
+      Expanded(
+        child: FilledButton.tonalIcon(onPressed: _exit, icon: const Icon(Icons.close), label: const Text('Stop')),
+      ),
+    ]);
   }
 }

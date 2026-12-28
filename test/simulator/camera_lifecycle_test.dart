@@ -61,7 +61,7 @@ void main() {
         }
         push(mapping());
         await wait(tester, 2);
-        final works = phone.hasSession && find.text('TRACKING').evaluate().isNotEmpty;
+        final works = phone.hasSession && find.text('Active').evaluate().isNotEmpty;
         if (!works) broken.add('open $openFor ms, pause $pause ms');
         navigator().popUntil((r) => r.isFirst);
         await wait(tester, 2);
@@ -79,7 +79,7 @@ void main() {
     await wait(tester, 2);
     navigator().pushReplacement(MaterialPageRoute<void>(builder: (_) => mapping()));
     await wait(tester, 3);
-    await tap(tester, find.textContaining('ADD START NODE'));
+    await tap(tester, find.text('Add start point'));
     await wait(tester, 2);
     expect(phone.anchors, 1);
     expect(phone.hasSession, isTrue);
@@ -123,7 +123,7 @@ void main() {
               expect(phone.isScannerRunning, isTrue, reason: reason);
             default:
               expect(phone.hasSession, isTrue, reason: reason);
-              expect(find.text('TRACKING'), findsOneWidget, reason: reason);
+              expect(find.text('Active'), findsOneWidget, reason: reason);
           }
         }
       }

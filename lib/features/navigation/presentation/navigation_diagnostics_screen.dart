@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import '../../../app/app_theme.dart';
 import '../../../models/ar_pose.dart';
 import '../../../models/ar_tracking_state.dart';
 import '../../../models/localization_state.dart';
@@ -29,31 +28,21 @@ class NavigationDiagnosticsScreen extends StatelessWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Navigation Diagnostics'),
+        title: const Text('Diagnostics'),
       ),
       body: SafeArea(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24.0),
+          padding: const EdgeInsets.all(16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
-                'DEVELOPER NAVIGATION DIAGNOSTICS',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                  color: AppTheme.primaryCyan,
-                  letterSpacing: 1.2,
-                ),
-              ),
-              const SizedBox(height: 16),
-              _buildDiagCard('CONTEXT METADATA', [
+              _buildDiagCard('Place', [
                 _buildRow('Building', buildingName),
                 _buildRow('Floor', floorName),
                 _buildRow('Origin ID', session?.originId ?? 'Not initialized'),
               ]),
               const SizedBox(height: 16),
-              _buildDiagCard('ARCORE TRACKING & POSE', [
+              _buildDiagCard('Tracking', [
                 _buildRow(
                   'AR Tracking State',
                   worldPose?.trackingState.displayName ?? 'INITIALIZING',
@@ -72,14 +61,14 @@ class NavigationDiagnosticsScreen extends StatelessWidget {
                 ),
               ]),
               const SizedBox(height: 16),
-              _buildDiagCard('COORDINATE ALIGNMENT', [
+              _buildDiagCard('Alignment', [
                 _buildRow('Floor Coordinate System', 'Meters (Rigid Transform)'),
                 _buildRow('AR World Coordinate System', 'Meters (ARCore 6DoF)'),
                 _buildRow('Transform Scale Factor', '1.0 (Fixed Rigid)'),
                 _buildRow('Confidence Level', session?.confidence.name.toUpperCase() ?? 'UNKNOWN'),
               ]),
               const SizedBox(height: 16),
-              _buildDiagCard('ROUTE & WAYPOINTS', [
+              _buildDiagCard('Route', [
                 _buildRow('Start Node ID', session?.startNodeId ?? 'N/A'),
                 _buildRow('Destination ID', session?.destinationId ?? 'N/A'),
                 _buildRow('Current Waypoint', '${session?.currentWaypointIndex ?? 0} / $waypointCount'),
@@ -87,12 +76,11 @@ class NavigationDiagnosticsScreen extends StatelessWidget {
                 _buildRow('Next Instruction', session?.nextInstruction.displayName ?? 'Straight'),
               ]),
               const SizedBox(height: 16),
-              _buildDiagCard('PIPELINE & RELOCALIZATION', [
+              _buildDiagCard('Status', [
                 _buildRow('Navigation Status', session?.navigationState.displayName ?? 'IDLE'),
                 _buildRow('Localization Status', session?.localizationState.displayName ?? 'IDLE'),
                 _buildRow('Off-Route Status', session?.navigationState == NavigationState.offRoute ? 'TRUE' : 'FALSE'),
                 _buildRow('3D OpenGL Route Nodes', '$waypointCount path waypoints'),
-                _buildRow('Observed Anchor Displacement', '0.000 m (Diagnostic Locked)'),
               ]),
             ],
           ),
@@ -102,51 +90,30 @@ class NavigationDiagnosticsScreen extends StatelessWidget {
   }
 
   Widget _buildDiagCard(String title, List<Widget> children) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppTheme.cardDark,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: Colors.white12),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            title,
-            style: const TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.bold,
-              color: AppTheme.accentBlue,
-              letterSpacing: 1.0,
-            ),
-          ),
-          const SizedBox(height: 12),
-          ...children,
-        ],
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Builder(builder: (context) => Text(title, style: Theme.of(context).textTheme.titleMedium)),
+            const SizedBox(height: 8),
+            ...children,
+          ],
+        ),
       ),
     );
   }
 
   Widget _buildRow(String label, String value) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4.0),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(label, style: const TextStyle(fontSize: 12, color: Colors.white70)),
-          Text(
-            value,
-            style: const TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.bold,
-              fontFamily: 'monospace',
-              color: Colors.white,
-            ),
-          ),
-        ],
-      ),
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(children: [
+        Expanded(child: Text(label)),
+        const SizedBox(width: 16),
+        Expanded(child: Text(value, textAlign: TextAlign.end)),
+      ]),
     );
   }
 }

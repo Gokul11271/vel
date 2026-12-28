@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../app/widgets.dart';
 import '../../../core/utils/short_id.dart';
 import '../../../models/building.dart';
 import '../../../services/repositories/building_repository.dart';
@@ -47,9 +48,7 @@ class _CreateBuildingScreenState extends State<CreateBuildingScreen> {
 
     if (!mounted) return;
 
-    ScaffoldMessenger.of(context)..clearSnackBars()..showSnackBar(
-      SnackBar(content: Text('Building "${newBuilding.name}" created!')),
-    );
+    showMessage(context, 'Building "${newBuilding.name}" created!');
 
     Navigator.of(context).pushReplacement(
       MaterialPageRoute(
@@ -64,70 +63,42 @@ class _CreateBuildingScreenState extends State<CreateBuildingScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Create Building'),
-      ),
+      appBar: AppBar(title: const Text('Add building')),
       body: SafeArea(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24.0),
+          padding: const EdgeInsets.all(16),
           child: Form(
             key: _formKey,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Text(
-                  'Register New Building',
-                  style: TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.white,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                const Text(
-                  'Enter building details to set up multi-floor indoor navigation.',
-                  style: TextStyle(color: Colors.white70, fontSize: 14),
-                ),
+                const Text('Visitors see this name when they scan a QR code.'),
                 const SizedBox(height: 24),
                 TextFormField(
                   controller: _nameController,
+                  textCapitalization: TextCapitalization.words,
                   decoration: const InputDecoration(
-                    labelText: 'Building Name *',
-                    hintText: 'e.g. College Main Building',
-                    border: OutlineInputBorder(),
-                    prefixIcon: Icon(Icons.business_rounded),
+                    labelText: 'Building name',
+                    hintText: 'College Main Building',
+                    prefixIcon: Icon(Icons.apartment),
                   ),
-                  style: const TextStyle(color: Colors.white),
-                  validator: (val) {
-                    if (val == null || val.trim().isEmpty) {
-                      return 'Building name is required.';
-                    }
-                    return null;
-                  },
+                  validator: (value) => (value ?? '').trim().isEmpty ? 'Enter a building name.' : null,
                 ),
                 const SizedBox(height: 16),
                 TextFormField(
                   controller: _descController,
                   decoration: const InputDecoration(
-                    labelText: 'Description / Address (Optional)',
-                    hintText: 'e.g. Main Engineering Block',
-                    border: OutlineInputBorder(),
-                    prefixIcon: Icon(Icons.notes_rounded),
+                    labelText: 'Address or description (optional)',
+                    prefixIcon: Icon(Icons.notes),
                   ),
-                  style: const TextStyle(color: Colors.white),
-                  maxLines: 2,
                 ),
-                const SizedBox(height: 32),
-                ElevatedButton.icon(
-                  onPressed: _isSaving ? null : _submit,
-                  icon: _isSaving
-                      ? const SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.check_circle_outline_rounded),
-                  label: Text(_isSaving ? 'CREATING...' : 'CREATE BUILDING'),
+                const SizedBox(height: 24),
+                BusyButton(
+                  isBusy: _isSaving,
+                  onPressed: _submit,
+                  icon: Icons.check,
+                  label: 'Create building',
+                  busyLabel: 'Creating...',
                 ),
               ],
             ),

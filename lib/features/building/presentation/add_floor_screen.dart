@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../app/widgets.dart';
 import '../../../core/utils/short_id.dart';
 import '../../../models/floor.dart';
 import '../../../services/repositories/building_repository.dart';
@@ -53,9 +54,7 @@ class _AddFloorScreenState extends State<AddFloorScreen> {
 
     if (!mounted) return;
 
-    ScaffoldMessenger.of(context)..clearSnackBars()..showSnackBar(
-      SnackBar(content: Text('Floor "${newFloor.name}" created!')),
-    );
+    showMessage(context, 'Floor "${newFloor.name}" created!');
 
     Navigator.of(context).pushReplacement(
       MaterialPageRoute(
@@ -72,79 +71,38 @@ class _AddFloorScreenState extends State<AddFloorScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Add Floor'),
-      ),
+      appBar: AppBar(title: const Text('Add floor')),
       body: SafeArea(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24.0),
+          padding: const EdgeInsets.all(16),
           child: Form(
             key: _formKey,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Text(
-                  'Add Building Floor',
-                  style: TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.white,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                const Text(
-                  'Specify the floor number and name (e.g. 0 for Ground, 1 for 1st Floor, -1 for Basement).',
-                  style: TextStyle(color: Colors.white70, fontSize: 14),
-                ),
+                const Text('Use 0 for the ground floor and -1 for a basement.'),
                 const SizedBox(height: 24),
                 TextFormField(
                   controller: _numController,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(
-                    labelText: 'Floor Number *',
-                    hintText: 'e.g. 0, 1, 2, -1',
-                    border: OutlineInputBorder(),
-                    prefixIcon: Icon(Icons.numbers_rounded),
-                  ),
-                  style: const TextStyle(color: Colors.white),
-                  validator: (val) {
-                    if (val == null || val.trim().isEmpty) {
-                      return 'Floor number is required.';
-                    }
-                    if (int.tryParse(val.trim()) == null) {
-                      return 'Enter a valid integer floor number.';
-                    }
-                    return null;
-                  },
+                  keyboardType: const TextInputType.numberWithOptions(signed: true),
+                  decoration: const InputDecoration(labelText: 'Floor number', prefixIcon: Icon(Icons.numbers)),
+                  validator: (value) =>
+                      int.tryParse((value ?? '').trim()) == null ? 'Enter a whole number, such as 0, 1 or -1.' : null,
                 ),
                 const SizedBox(height: 16),
                 TextFormField(
                   controller: _nameController,
-                  decoration: const InputDecoration(
-                    labelText: 'Floor Name *',
-                    hintText: 'e.g. Ground Floor, First Floor',
-                    border: OutlineInputBorder(),
-                    prefixIcon: Icon(Icons.layers_rounded),
-                  ),
-                  style: const TextStyle(color: Colors.white),
-                  validator: (val) {
-                    if (val == null || val.trim().isEmpty) {
-                      return 'Floor name is required.';
-                    }
-                    return null;
-                  },
+                  textCapitalization: TextCapitalization.words,
+                  decoration: const InputDecoration(labelText: 'Floor name', prefixIcon: Icon(Icons.layers_outlined)),
+                  validator: (value) => (value ?? '').trim().isEmpty ? 'Enter a floor name.' : null,
                 ),
-                const SizedBox(height: 32),
-                ElevatedButton.icon(
-                  onPressed: _isSaving ? null : _submit,
-                  icon: _isSaving
-                      ? const SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.play_arrow_rounded),
-                  label: Text(_isSaving ? 'STARTING...' : 'START FLOOR REGISTRATION'),
+                const SizedBox(height: 24),
+                BusyButton(
+                  isBusy: _isSaving,
+                  onPressed: _submit,
+                  icon: Icons.directions_walk,
+                  label: 'Start mapping',
+                  busyLabel: 'Starting...',
                 ),
               ],
             ),
