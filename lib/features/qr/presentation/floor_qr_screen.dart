@@ -55,14 +55,22 @@ class FloorQrScreen extends StatelessWidget {
                 title: 'Hang it where you started',
                 text: 'Put it on the wall you faced when you added the start point, at the same height as your phone.',
               ),
+              if (isInCloud == true) ...[
+                const SizedBox(height: 16),
+                const MessageCard(
+                  icon: Icons.cloud_done_outlined,
+                  title: 'Saved in the cloud',
+                  text: 'Every phone with PathLume can use this QR code now.',
+                ),
+              ],
               if (isInCloud == false) ...[
                 const SizedBox(height: 16),
                 const MessageCard(
                   tone: Tone.attention,
                   icon: Icons.cloud_off_outlined,
                   title: 'Only on this phone',
-                  text: 'The map was not uploaded, so other phones cannot use this QR code yet. '
-                      'Check the internet connection and map the floor again.',
+                  text: 'Other phones cannot use this QR code yet. The map is uploaded by itself when the '
+                      'internet works. The home screen shows when that is done.',
                 ),
               ],
               const SizedBox(height: 16),

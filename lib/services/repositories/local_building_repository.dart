@@ -45,6 +45,35 @@ class LocalBuildingRepository implements BuildingRepository {
     }
   }
 
+  Set<String>? _waiting;
+
+  Future<File> _waitingFile() async => File('${(await getBuildingsDir()).parent.path}/waiting_uploads.json');
+
+  /// Changes the cloud has not confirmed yet: 'buildingId' or 'buildingId/floorId'.
+  /// Kept in a file, so they survive closing the app.
+  Future<Set<String>> waitingUploads() async {
+    final known = _waiting;
+    if (known != null) return {...known};
+    final stored = <String>{};
+    try {
+      final file = await _waitingFile();
+      if (await file.exists()) stored.addAll((jsonDecode(await file.readAsString()) as List).cast<String>());
+    } catch (_) {}
+    return {...(_waiting ??= stored)};
+  }
+
+  Future<void> setWaiting(String key, bool isWaiting) async {
+    await waitingUploads();
+    if (!(isWaiting ? _waiting!.add(key) : _waiting!.remove(key))) return;
+    try {
+      // Through a second file, so that a crash cannot leave half a list.
+      final file = await _waitingFile();
+      final next = File('${file.path}.new');
+      await next.writeAsString(jsonEncode(_waiting!.toList()));
+      await next.rename(file.path);
+    } catch (_) {}
+  }
+
   @override
   Future<List<Building>> getAllBuildings() async {
     final List<Building> list = [];

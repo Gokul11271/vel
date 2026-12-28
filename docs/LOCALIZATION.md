@@ -22,7 +22,7 @@ Continuous ARCore Pose Stream → Inverse Transform T⁻¹ → Current User Floo
 
 The QR code tells the app *which* poster was scanned, not where the phone is. The app never assumes a position: it waits for the visitor to confirm.
 
-If tracking is interrupted the state becomes `LOST` and returns to `TRACKING` by itself when ARCore recovers. If the arrows no longer match the building, the visitor returns to the start poster and uses **RE-ALIGN**.
+If tracking is interrupted the state becomes `LOST` and returns to `TRACKING` by itself when ARCore recovers. If the arrows no longer match the building, the visitor returns to the start poster and uses **Line up again**.
 
 ## Localization Confidence Matrix
 

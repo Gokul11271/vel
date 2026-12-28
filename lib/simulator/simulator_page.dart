@@ -118,7 +118,11 @@ class _SimulatorPageState extends State<SimulatorPage> {
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(28),
                 child: MediaQuery(
-                  data: const MediaQueryData(size: Size(400, 848), padding: EdgeInsets.only(top: 24)),
+                  data: MediaQueryData(
+                    size: const Size(400, 848),
+                    padding: const EdgeInsets.only(top: 24),
+                    platformBrightness: MediaQuery.platformBrightnessOf(context),
+                  ),
                   child: PathlumeApp(repository: _sim.repository),
                 ),
               ),
@@ -137,6 +141,12 @@ class _SimulatorPageState extends State<SimulatorPage> {
         children: [
           Text('PathLume PC simulator', style: Theme.of(context).textTheme.headlineSmall),
           const Text('The phone runs the real app. The building, camera and AR tracking are simulated.'),
+          const SizedBox(height: 8),
+          const Text(
+            'Try it: 1. Scan QR code on the phone  ·  2. choose a room  ·  3. Start navigation  ·  '
+            '4. I am facing the poster  ·  5. Follow the arrows (below)',
+            style: TextStyle(fontWeight: FontWeight.bold),
+          ),
           const SizedBox(height: 12),
           Container(
             height: 300,

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../../app/app.dart';
 import '../../../app/widgets.dart';
@@ -24,6 +25,8 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
   late final BuildingRepository _repository;
   List<Building> _buildings = [];
   bool _isLoading = true;
+  int _waitingUploads = 0;
+  Timer? _uploadTimer;
 
   @override
   void initState() {
@@ -41,6 +44,7 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
   @override
   void dispose() {
     routeObserver.unsubscribe(this);
+    _uploadTimer?.cancel();
     super.dispose();
   }
 
@@ -60,6 +64,22 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
         _isLoading = false;
       });
     }
+    await _uploadWaiting();
+  }
+
+  /// Maps made without internet go to the cloud as soon as that works. This
+  /// screen stays open below all others, so it keeps trying during the whole visit.
+  Future<void> _uploadWaiting() async {
+    final repository = _repository;
+    if (repository is! FirebaseBuildingRepository) return;
+    final before = await repository.waitingUploads();
+    if (mounted) setState(() => _waitingUploads = before);
+    final after = before == 0 ? 0 : await repository.uploadWaiting();
+    if (!mounted) return;
+    setState(() => _waitingUploads = after);
+    if (before > 0 && after == 0) showMessage(context, 'All maps are in the cloud');
+    _uploadTimer?.cancel();
+    if (after > 0) _uploadTimer = Timer(const Duration(seconds: 30), _uploadWaiting);
   }
 
   Future<void> _startNavigationFlow() async {
@@ -137,6 +157,17 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
                 ),
               ],
             ),
+            if (_waitingUploads > 0) ...[
+              const SizedBox(height: 8),
+              MessageCard(
+                tone: Tone.attention,
+                icon: Icons.cloud_upload_outlined,
+                title: 'Waiting for upload',
+                text: 'Your latest changes are only on this phone. They go to the cloud by themselves '
+                    'when the internet works.',
+                children: [OutlinedButton(onPressed: _uploadWaiting, child: const Text('Upload now'))],
+              ),
+            ],
             const SizedBox(height: 24),
             Text('Buildings', style: Theme.of(context).textTheme.titleLarge),
             const SizedBox(height: 8),

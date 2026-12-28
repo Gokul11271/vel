@@ -139,7 +139,8 @@ class _Panel {
   final List<Vector3D> corners;
   final Color color;
   final Vector3D centre;
-  _Panel(this.corners, this.color)
+  final bool isDoor;
+  _Panel(this.corners, this.color, {this.isDoor = false})
       : centre = Vector3D(
           x: corners.map((c) => c.x).reduce((a, b) => a + b) / 4,
           y: corners.map((c) => c.y).reduce((a, b) => a + b) / 4,
@@ -147,22 +148,25 @@ class _Panel {
         );
 }
 
+const double _ceiling = 2.6;
+const Color _door = Color(0xFF6B3F1F);
+
 List<_Panel> _buildWalls() {
   final result = <_Panel>[];
   void add(double x1, double z1, double x2, double z2, Color color) => result.add(_Panel([
         Vector3D(x: x1, z: z1),
         Vector3D(x: x2, z: z2),
-        Vector3D(x: x2, y: 2.6, z: z2),
-        Vector3D(x: x1, y: 2.6, z: z1),
-      ], color));
-  const facingZ = Color(0xFFB9C0C9), facingX = Color(0xFF9FA8B4), door = Color(0xFF8A5A33);
+        Vector3D(x: x2, y: _ceiling, z: z2),
+        Vector3D(x: x1, y: _ceiling, z: z1),
+      ], color, isDoor: color == _door));
+  const facingZ = Color(0xFFDDE0E2), facingX = Color(0xFFCDD2D6);
   for (final (cx, cz) in VirtualWorld.cells) {
     final x = cx.toDouble(), z = cz.toDouble();
     bool wall(int dx, int dz) => !VirtualWorld.cells.contains((cx + dx, cz + dz));
     if (wall(0, -1)) add(x, z, x + 1, z, facingZ);
     if (wall(0, 1)) add(x, z + 1, x + 1, z + 1, facingZ);
-    if (wall(-1, 0)) add(x, z, x, z + 1, cx == -7 ? door : facingX);
-    if (wall(1, 0)) add(x + 1, z, x + 1, z + 1, cx == 9 ? door : facingX);
+    if (wall(-1, 0)) add(x, z, x, z + 1, cx == -7 ? _door : facingX);
+    if (wall(1, 0)) add(x + 1, z, x + 1, z + 1, cx == 9 ? _door : facingX);
   }
   return result;
 }
@@ -184,15 +188,19 @@ class _CameraPainter extends CustomPainter {
     final fill = Paint();
 
     for (final (x, z) in VirtualWorld.cells) {
-      final path = view.polygon([
-        Vector3D(x: x * 1.0, z: z * 1.0),
-        Vector3D(x: x + 1.0, z: z * 1.0),
-        Vector3D(x: x + 1.0, z: z + 1.0),
-        Vector3D(x: x * 1.0, z: z + 1.0),
-      ]);
-      if (path != null) {
-        canvas.drawPath(path, fill..color = (x + z).isEven ? const Color(0xFF6E675F) : const Color(0xFF7A736A));
+      void tile(double y, double inset, Color color) {
+        final path = view.polygon([
+          Vector3D(x: x + inset, y: y, z: z + inset),
+          Vector3D(x: x + 1 - inset, y: y, z: z + inset),
+          Vector3D(x: x + 1 - inset, y: y, z: z + 1 - inset),
+          Vector3D(x: x + inset, y: y, z: z + 1 - inset),
+        ]);
+        if (path != null) canvas.drawPath(path, fill..color = color);
       }
+
+      tile(0, 0, (x + z).isEven ? const Color(0xFFBDB5A9) : const Color(0xFFC8C1B6));
+      tile(_ceiling, 0, (x + z).isEven ? const Color(0xFFDADDE0) : const Color(0xFFE2E5E8));
+      if (x % 3 == 0 && z % 3 == 0) tile(_ceiling, 0.2, Colors.white);
     }
 
     double depth(_Panel p) => view.toCamera(p.centre).z;
@@ -200,6 +208,11 @@ class _CameraPainter extends CustomPainter {
       final path = view.polygon(panel.corners);
       if (path == null) continue;
       canvas.drawPath(path, fill..color = panel.color);
+      final [a, b, _, _] = panel.corners;
+      final wood = panel.isDoor
+          ? null
+          : view.polygon([a, b, Vector3D(x: b.x, y: 0.9, z: b.z), Vector3D(x: a.x, y: 0.9, z: a.z)]);
+      if (wood != null) canvas.drawPath(wood, fill..color = const Color(0xFF9A7452));
       canvas.drawPath(
         path,
         Paint()
@@ -251,14 +264,17 @@ class _CameraPainter extends CustomPainter {
     final view = _Projection(service.arCamera, size);
     const floorY = -VirtualWorld.phoneHeight;
 
-    for (final arrow in FloorArrow.along(service.route)) {
-      if (Vector3D(x: arrow.x, z: arrow.z).horizontalDistanceTo(Vector3D(x: view.camera.x, z: view.camera.z)) > 12) {
-        continue;
+    final arrows = FloorArrow.visible(FloorArrow.along(service.route), view.camera.x, view.camera.z);
+    // Farthest first, so that a nearer arrow covers the ones behind it.
+    for (final arrow in arrows.reversed) {
+      final base = arrow.outline(floorY + 0.03), top = arrow.outline(floorY + 0.07);
+      for (int i = 0; i < base.length; i++) {
+        final j = (i + 1) % base.length;
+        final side = view.polygon([base[i], base[j], top[j], top[i]]);
+        if (side != null) canvas.drawPath(side, Paint()..color = Colors.white);
       }
-      final side = view.polygon(arrow.outline(floorY + 0.03));
-      final top = view.polygon(arrow.outline(floorY + 0.07));
-      if (side != null) canvas.drawPath(side, Paint()..color = const Color(0xFF00598C));
-      if (top != null) canvas.drawPath(top, Paint()..color = const Color(0xFF00F2FF));
+      final face = view.polygon(top);
+      if (face != null) canvas.drawPath(face, Paint()..color = const Color(0xFF006973));
     }
     for (final a in service.anchors) {
       _beacon(canvas, view, Vector3D(x: a.x, y: floorY + 0.2, z: a.z), 1, const Color(0xFF00F2FF));

@@ -1,5 +1,6 @@
 package com.pathlume.app.ar
 
+import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.max
 import kotlin.math.min
@@ -10,13 +11,16 @@ class FloorArrow(val x: Float, val z: Float, val yawDegrees: Float)
 
 /** Turns a route of (x, y, z) points into floor geometry. Heights are ignored. */
 object RouteLayout {
-    private const val SPACING = 1.0f
+    private const val SPACING = 0.7f
     private const val FIRST_ARROW = 0.6f
     private const val END_GAP = 0.5f
     private const val DIRECTION_REACH = 0.35f
     private const val MIN_SEGMENT = 0.02f
+    private const val VISIBLE_DISTANCE = 12f
+    private const val CORNER_DEGREES = 60f
+    private const val ARROWS_AFTER_CORNER = 2
 
-    /** One arrow about every metre, turning smoothly through corners. */
+    /** One arrow every 0.7 m, turning smoothly through corners. */
     fun arrows(route: List<FloatArray>): List<FloorArrow> {
         val points = distinct(route)
         if (points.size < 2) return emptyList()
@@ -45,23 +49,19 @@ object RouteLayout {
         return result
     }
 
-    /** Triangles (x, y, z) of a flat strip at y = 0 following the route. */
-    fun ribbon(route: List<FloatArray>, width: Float): FloatArray {
-        val points = distinct(route)
-        val vertices = ArrayList<Float>()
-        fun add(x: Float, z: Float) {
-            vertices.add(x); vertices.add(0f); vertices.add(z)
-        }
-        for (i in 0 until points.size - 1) {
-            val a = points[i]
-            val b = points[i + 1]
-            val len = length(a, b)
-            val nx = -(b[2] - a[2]) / len * width / 2
-            val nz = (b[0] - a[0]) / len * width / 2
-            add(a[0] + nx, a[2] + nz); add(a[0] - nx, a[2] - nz); add(b[0] + nx, b[2] + nz)
-            add(a[0] - nx, a[2] - nz); add(b[0] - nx, b[2] - nz); add(b[0] + nx, b[2] + nz)
-        }
-        return vertices.toFloatArray()
+    /**
+     * The arrows to show from (x, z). They end shortly after the next corner:
+     * the phone does not know the walls and would draw the rest through them.
+     */
+    fun visible(arrows: List<FloorArrow>, x: Float, z: Float): List<FloorArrow> {
+        fun distance(a: FloorArrow) = sqrt((a.x - x) * (a.x - x) + (a.z - z) * (a.z - z))
+        val nearest = arrows.indices.minByOrNull { distance(arrows[it]) } ?: return emptyList()
+        val corner = (nearest until arrows.size).firstOrNull {
+            val turn = abs(arrows[it].yawDegrees - arrows[nearest].yawDegrees) % 360f
+            min(turn, 360f - turn) > CORNER_DEGREES
+        } ?: arrows.size
+        return arrows.subList(max(0, nearest - 1), min(arrows.size, corner + ARROWS_AFTER_CORNER))
+            .filter { distance(it) <= VISIBLE_DISTANCE }
     }
 
     private fun distinct(route: List<FloatArray>): List<FloatArray> {

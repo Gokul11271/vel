@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pathlume/app/app.dart';
+import 'package:pathlume/app/widgets.dart';
 import 'package:pathlume/core/platform/ar_platform.dart';
+import 'package:pathlume/features/navigation/presentation/direction_pointer.dart';
 import 'package:pathlume/core/platform/camera_lease.dart';
 import 'package:pathlume/models/ar_pose.dart';
 import 'package:pathlume/simulator/simulator.dart';
@@ -115,7 +117,9 @@ Future<String> navigateTo(WidgetTester tester, String room) async {
   if (find.text('Start navigation').evaluate().isNotEmpty) await tap(tester, find.text('Start navigation'));
   await wait(tester);
   await tap(tester, find.text('I am facing the poster'));
-  expect(find.text('Turn around'), findsOneWidget, reason: 'the path starts behind the visitor');
+  expect(find.widgetWithText(MessageCard, 'Turn around'), findsOneWidget, reason: 'the path starts behind the visitor');
+  final pointer = tester.widget<DirectionPointer>(find.byType(DirectionPointer));
+  expect(pointer.bearingRadians.abs(), greaterThan(2.2), reason: 'the pointer shows the way before the arrows are in view');
 
   final follower = ArrowFollower(sim);
   for (int i = 0; i < 600; i++) {

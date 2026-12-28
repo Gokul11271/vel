@@ -71,7 +71,7 @@ Based on [varunkumar7116/PathLume](https://github.com/varunkumar7116/PathLume), 
 2. **Database Lookup**: The app parses `PATHLUME_V1`, queries Cloud Firestore for the exact `floorId`, and reconstructs the precise 3D `NavigationGraph`.
 3. **Alignment**: The visitor stands at the start poster, faces it and confirms. The map is turned to match the direction the phone is facing. Pitch and roll are ignored.
 4. **Destination Selection & Routing**: The user selects a target destination. The A* algorithm computes the shortest path along physical waypoints.
-5. **3D OpenGL AR Rendering**: `ARRenderer` finds the floor and draws solid 3D arrows on it about every metre, bending through corners, plus a path strip and a destination marker.
+5. **3D OpenGL AR Rendering**: `ARRenderer` finds the floor and draws solid 3D arrows on it every 0.7 m, bending through corners and ending just past the next one, plus a destination marker.
 
 ---
 

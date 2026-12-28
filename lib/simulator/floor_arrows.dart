@@ -10,12 +10,30 @@ class FloorArrow {
   final double yaw;
   const FloorArrow(this.x, this.z, this.yaw);
 
-  static const _outline = [(0.0, 0.25), (0.18, 0.0), (0.07, 0.0), (0.07, -0.25), (-0.07, -0.25), (-0.07, 0.0), (-0.18, 0.0)];
+  static const _outline = [(0.0, 0.25), (0.25, -0.25), (0.11, -0.25), (0.0, 0.0), (-0.11, -0.25), (-0.25, -0.25)];
 
   List<Vector3D> outline(double y) => [
         for (final (px, pz) in _outline)
           Vector3D(x: x + px * cos(yaw) + pz * sin(yaw), y: y, z: z - px * sin(yaw) + pz * cos(yaw)),
       ];
+
+  /// The arrows to show from (x, z), ending shortly after the next corner.
+  static List<FloorArrow> visible(List<FloorArrow> arrows, double x, double z) {
+    if (arrows.isEmpty) return arrows;
+    double distance(FloorArrow a) => sqrt(pow(a.x - x, 2) + pow(a.z - z, 2));
+    var nearest = 0;
+    for (int i = 1; i < arrows.length; i++) {
+      if (distance(arrows[i]) < distance(arrows[nearest])) nearest = i;
+    }
+    var corner = nearest;
+    while (corner < arrows.length && cos(arrows[corner].yaw - arrows[nearest].yaw) >= 0.5) {
+      corner++;
+    }
+    return [
+      for (final a in arrows.sublist(max(0, nearest - 1), min(arrows.length, corner + 2)))
+        if (distance(a) <= 12) a,
+    ];
+  }
 
   static List<FloorArrow> along(List<Vector3D> route) {
     final points = <Vector3D>[];
@@ -48,7 +66,7 @@ class FloorArrow {
       final p = at(s), ahead = at(min(total, s + 0.35)), behind = at(max(0, s - 0.35));
       final from = behind.horizontalDistanceTo(ahead) < 0.05 ? p : behind;
       result.add(FloorArrow(p.x, p.z, atan2(ahead.x - from.x, ahead.z - from.z)));
-      s += 1;
+      s += 0.7;
     } while (s <= total - 0.5);
     return result;
   }

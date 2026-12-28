@@ -19,8 +19,6 @@ import javax.microedition.khronos.opengles.GL10
 class ARRenderer {
     companion object {
         private const val TAG = "PATHLUME_AR"
-        private const val ARROW_VISIBLE_DISTANCE = 12f
-        private const val RIBBON_WIDTH = 0.12f
     }
 
     // The session is used on the GL thread and closed on the main thread.
@@ -314,25 +312,13 @@ class ARRenderer {
         }
 
         val route = routeGeometry ?: return
-        if (route.ribbonVertexCount > 0) {
-            GLES20.glEnable(GLES20.GL_BLEND)
-            GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
-            Matrix.setIdentityM(modelMatrix, 0)
-            Matrix.translateM(modelMatrix, 0, 0f, floorY + 0.01f, 0f)
-            drawTriangles(route.ribbon, route.ribbonVertexCount, 0.0f, 0.75f, 1.0f, 0.45f)
-            GLES20.glDisable(GLES20.GL_BLEND)
-        }
-
-        for (arrow in route.arrows) {
-            val dx = arrow.x - cameraPose.tx()
-            val dz = arrow.z - cameraPose.tz()
-            if (dx * dx + dz * dz > ARROW_VISIBLE_DISTANCE * ARROW_VISIBLE_DISTANCE) continue
+        for (arrow in RouteLayout.visible(route.arrows, cameraPose.tx(), cameraPose.tz())) {
             Matrix.setIdentityM(modelMatrix, 0)
             Matrix.translateM(modelMatrix, 0, arrow.x, floorY + 0.03f, arrow.z)
             Matrix.rotateM(modelMatrix, 0, arrow.yawDegrees, 0f, 1f, 0f)
-            // Darker sides make the arrow read as a solid object.
-            drawTriangles(arrowSides, ArrowMesh.sides.size / 3, 0.0f, 0.35f, 0.55f, 1.0f)
-            drawTriangles(arrowTop, ArrowMesh.top.size / 3, 0.0f, 0.95f, 1.0f, 1.0f)
+            // White edges keep the arrow visible on light and dark floors.
+            drawTriangles(arrowSides, ArrowMesh.sides.size / 3, 1.0f, 1.0f, 1.0f, 1.0f)
+            drawTriangles(arrowTop, ArrowMesh.top.size / 3, 0.0f, 0.41f, 0.45f, 1.0f)
         }
 
         route.destination?.let { dest ->
@@ -397,8 +383,6 @@ class ARRenderer {
     }
 
     private class RouteGeometry(
-        val ribbon: FloatBuffer,
-        val ribbonVertexCount: Int,
         val arrows: List<FloorArrow>,
         val destination: FloatArray?
     )
@@ -408,8 +392,7 @@ class ARRenderer {
 
     /** Builds the geometry once here rather than on every frame. */
     fun setNavigationRoute(points: List<FloatArray>, dest: FloatArray?) {
-        val ribbon = RouteLayout.ribbon(points, RIBBON_WIDTH)
-        routeGeometry = RouteGeometry(floatBuffer(ribbon), ribbon.size / 3, RouteLayout.arrows(points), dest)
+        routeGeometry = RouteGeometry(RouteLayout.arrows(points), dest)
     }
 
     fun clearNavigationRoute() {

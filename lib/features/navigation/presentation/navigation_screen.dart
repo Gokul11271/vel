@@ -18,6 +18,7 @@ import '../../../services/qr/simulated_qr_localization_provider.dart';
 import '../../../services/repositories/building_repository.dart';
 import '../../../services/simulated_ar_service.dart';
 import 'destination_list.dart';
+import 'direction_pointer.dart';
 import 'navigation_diagnostics_screen.dart';
 import '../../localization/presentation/qr_scanner_screen.dart';
 
@@ -310,7 +311,8 @@ class _NavigationScreenState extends State<NavigationScreen> {
                         ),
                       ),
                     ),
-                    const SizedBox(height: 16),
+                    ..._buildProgress(),
+                    const SizedBox(height: 8),
                     if (_isTestMode) ...[_buildSimulatedStep(), const SizedBox(height: 8)],
                     _hasArrived ? _buildArrival() : _buildBottomControls(),
                   ],
@@ -415,14 +417,10 @@ class _NavigationScreenState extends State<NavigationScreen> {
     final distanceToTurn = _session?.distanceToTurnMeters;
     final isTurnFarAway = distanceToTurn != null && distanceToTurn > _turnAnnounceMeters;
     final instruction = isTurnFarAway ? TurnInstruction.straight : next;
-    final remaining = (_session?.distanceRemainingMeters ?? 0).round();
     return MessageCard(
       icon: _getInstructionIcon(instruction),
       title: _sentenceCase(instruction.displayName),
-      text: [
-        if (isTurnFarAway) '${_sentenceCase(next.displayName)} in ${distanceToTurn.round()} m',
-        '$remaining m to ${_destination.name}',
-      ].join('\n'),
+      text: isTurnFarAway ? '${_sentenceCase(next.displayName)} in ${distanceToTurn.round()} m' : null,
     );
   }
 
@@ -456,6 +454,39 @@ class _NavigationScreenState extends State<NavigationScreen> {
     );
   }
 
+  /// The pointer and the distance stay on screen for the whole walk.
+  List<Widget> _buildProgress() {
+    final session = _session;
+    final state = session?.navigationState;
+    if (session == null ||
+        _localizationService.state != LocalizationState.tracking ||
+        (state != NavigationState.navigating && state != NavigationState.offRoute)) {
+      return const [];
+    }
+    final bearing = session.pathBearingRadians;
+    final remaining = session.distanceRemainingMeters;
+    final total = session.activeRoute?.totalDistance ?? 0;
+    return [
+      if (bearing != null) ExcludeSemantics(child: Center(child: DirectionPointer(bearingRadians: bearing))),
+      Card(
+        margin: EdgeInsets.zero,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 8,
+            children: [
+              Text('${remaining.round()} m to go', style: Theme.of(context).textTheme.titleMedium),
+              ExcludeSemantics(
+                child: LinearProgressIndicator(value: total > 0 ? (1 - remaining / total).clamp(0.0, 1.0) : 0),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ];
+  }
+
   Widget _buildSimulatedStep() {
     return FilledButton.tonalIcon(
       onPressed: () {
@@ -479,14 +510,16 @@ class _NavigationScreenState extends State<NavigationScreen> {
 
   Widget _buildBottomControls() {
     return Row(children: [
-      Expanded(
-        child: FilledButton.tonalIcon(
-          onPressed: _navigationStarted ? _confirmRealign : null,
-          icon: const Icon(Icons.my_location),
-          label: const Text('Line up again'),
+      if (_navigationStarted) ...[
+        Expanded(
+          child: FilledButton.tonalIcon(
+            onPressed: _confirmRealign,
+            icon: const Icon(Icons.my_location),
+            label: const Text('Line up again'),
+          ),
         ),
-      ),
-      const SizedBox(width: 8),
+        const SizedBox(width: 8),
+      ],
       Expanded(
         child: FilledButton.tonalIcon(onPressed: _exit, icon: const Icon(Icons.close), label: const Text('Stop')),
       ),

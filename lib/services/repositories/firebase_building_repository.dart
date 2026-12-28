@@ -55,9 +55,90 @@ class FirebaseBuildingRepository implements BuildingRepository {
 
   Future<Floor> _syncToLocal(Floor cloud) async {
     final local = await _localFallback.getFloorById(cloud.buildingId, cloud.floorId);
+    // Not uploaded yet: whether it replaces the cloud copy is decided there.
+    final waiting = await _localFallback.waitingUploads();
+    if (local != null && waiting.contains('${cloud.buildingId}/${cloud.floorId}')) return local;
     final floor = newest(local, cloud);
     if (!identical(floor, local)) await _localFallback.saveFloor(floor);
     return floor;
+  }
+
+  static const _timeout = Duration(seconds: 5);
+
+  /// How many changes are only on this phone.
+  Future<int> waitingUploads() async => (await _localFallback.waitingUploads()).length;
+
+  Future<int>? _running;
+
+  /// Uploads everything the cloud has not confirmed yet. Returns how many
+  /// changes are still waiting.
+  Future<int> uploadWaiting() => _running ??= _uploadAll().whenComplete(() => _running = null);
+
+  Future<int> _uploadAll() async {
+    // Sorted, so that a building goes before its floors.
+    for (final key in (await _localFallback.waitingUploads()).toList()..sort()) {
+      try {
+        await _upload(key, isRetry: true);
+      } catch (e) {
+        developer.log('[PATHLUME_FIRESTORE] UPLOAD_STILL_WAITING key=$key error=$e');
+      }
+    }
+    return waitingUploads();
+  }
+
+  /// Uploads what this phone has stored under [key] and takes it off the list.
+  /// A map saved right now always wins. Only a late [isRetry] gives way to a map
+  /// made since; comparing clocks earlier could discard the map just walked.
+  Future<void> _upload(String key, {bool isRetry = false}) async {
+    final parts = key.split('/');
+    final buildingId = parts.first;
+    final building = await _localFallback.getBuildingById(buildingId);
+    final floor = parts.length > 1 ? await _localFallback.getFloorById(buildingId, parts[1]) : null;
+    if (parts.length > 1 ? floor == null : building == null) {
+      return _localFallback.setWaiting(key, false); // Deleted in the meantime.
+    }
+    final fs = _firestore;
+    if (fs == null) throw Exception('Firebase uninitialized');
+
+    final buildingRef = fs.collection('buildings').doc(buildingId);
+    final floorRef = floor == null ? null : buildingRef.collection('floors').doc(floor.floorId);
+    Floor? newerMap;
+    // Both documents or none. Unlike a plain write, a transaction needs the
+    // cloud's answer, so success means that other phones can load the map.
+    await fs.runTransaction((transaction) async {
+      newerMap = null;
+      final storedBuilding = await transaction.get(buildingRef);
+      if (floorRef != null) {
+        final data = (await transaction.get(floorRef)).data();
+        final cloud = data == null ? null : Floor.fromJson(data);
+        final cloudTime = cloud?.updatedAt, ownTime = floor!.updatedAt;
+        if (isRetry &&
+            cloud != null &&
+            cloud.originId != floor.originId &&
+            cloudTime != null &&
+            ownTime != null &&
+            cloudTime.isAfter(ownTime)) {
+          newerMap = cloud;
+          return;
+        }
+      }
+      transaction.set(buildingRef, {
+        'buildingId': buildingId,
+        'name': building?.name ?? 'Building $buildingId',
+        if (building?.address != null) 'address': building!.address,
+        'updatedAt': FieldValue.serverTimestamp(),
+        if (!storedBuilding.exists) 'createdAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+      if (floorRef != null) {
+        transaction.set(floorRef, {...floor!.toJson(), 'updatedAt': FieldValue.serverTimestamp()});
+      }
+    }).timeout(_timeout);
+
+    if (newerMap != null) await _localFallback.saveFloor(newerMap!);
+    // Saved again during the upload? Then the new version still has to go up.
+    final now = floor == null ? null : await _localFallback.getFloorById(buildingId, floor.floorId);
+    if (newerMap == null && now?.updatedAt != floor?.updatedAt) return;
+    await _localFallback.setWaiting(key, false);
   }
 
   @override
@@ -66,19 +147,24 @@ class FirebaseBuildingRepository implements BuildingRepository {
       developer.log('PATHLUME_DATA FETCH_ALL_BUILDINGS_START');
       final ref = _buildingsRef;
       if (ref == null) throw Exception('Firebase uninitialized');
-      final snapshot = await ref.get().timeout(const Duration(seconds: 5));
-      final List<Building> list = [];
-
-      for (final doc in snapshot.docs) {
+      final snapshot = await ref.get().timeout(_timeout);
+      // Offline, Firestore answers from its cache, which may be empty.
+      if (snapshot.metadata.isFromCache) throw Exception('No connection to the cloud');
+      final list = await Future.wait(snapshot.docs.map((doc) async {
         final data = doc.data();
-        final buildingId = doc.id;
-        final floors = await getFloorsForBuilding(buildingId);
-        list.add(Building(
-          buildingId: buildingId,
-          name: (data['name'] as String?) ?? 'Building $buildingId',
+        return Building(
+          buildingId: doc.id,
+          name: (data['name'] as String?) ?? 'Building ${doc.id}',
           address: data['address'] as String?,
-          floors: floors,
-        ));
+          floors: await getFloorsForBuilding(doc.id),
+        );
+      }));
+
+      // A building that is still waiting for its upload is unknown to the cloud.
+      final waiting = {for (final key in await _localFallback.waitingUploads()) key.split('/').first};
+      for (final id in waiting.difference({for (final b in list) b.buildingId})) {
+        final building = await _localFallback.getBuildingById(id);
+        if (building != null) list.add(building);
       }
 
       developer.log('PATHLUME_DATA FETCH_ALL_BUILDINGS_SUCCESS count=${list.length}');
@@ -121,45 +207,34 @@ class FirebaseBuildingRepository implements BuildingRepository {
 
   @override
   Future<void> saveBuilding(Building building) async {
-    // Save to local cache first
     await _localFallback.saveBuilding(building);
-
+    await _localFallback.setWaiting(building.buildingId, true);
     try {
-      developer.log('PATHLUME_DATA SAVE_BUILDING_START buildingId=${building.buildingId}');
-      final ref = _buildingsRef;
-      if (ref == null) throw Exception('Firebase uninitialized');
-      await ref.doc(building.buildingId).set({
-        'buildingId': building.buildingId,
-        'name': building.name,
-        'address': building.address,
-        'updatedAt': FieldValue.serverTimestamp(),
-        'createdAt': FieldValue.serverTimestamp(),
-      }, SetOptions(merge: true)).timeout(const Duration(seconds: 5));
-
-      for (final floor in building.floors) {
-        await saveFloor(floor);
-      }
-
-      developer.log('PATHLUME_DATA SAVE_BUILDING_SUCCESS buildingId=${building.buildingId}');
+      await _upload(building.buildingId);
     } catch (e) {
       developer.log('PATHLUME_DATA SAVE_BUILDING_FIRESTORE_ERROR buildingId=${building.buildingId} error=$e');
-      // Local fallback already saved
+    }
+    for (final floor in building.floors) {
+      await saveFloor(floor);
     }
   }
 
   @override
   Future<void> deleteBuilding(String buildingId) async {
     await _localFallback.deleteBuilding(buildingId);
+    for (final key in await _localFallback.waitingUploads()) {
+      if (key.split('/').first == buildingId) await _localFallback.setWaiting(key, false);
+    }
     try {
       developer.log('PATHLUME_DATA DELETE_BUILDING_START buildingId=$buildingId');
       final ref = _buildingsRef;
       final fRef = _floorsRef(buildingId);
       if (ref == null || fRef == null) throw Exception('Firebase uninitialized');
-      final floorsSnap = await fRef.get();
+      final floorsSnap = await fRef.get().timeout(_timeout);
       for (final doc in floorsSnap.docs) {
-        await doc.reference.delete();
+        await doc.reference.delete().timeout(_timeout);
       }
-      await ref.doc(buildingId).delete();
+      await ref.doc(buildingId).delete().timeout(_timeout);
       developer.log('PATHLUME_DATA DELETE_BUILDING_SUCCESS buildingId=$buildingId');
     } catch (e) {
       developer.log('PATHLUME_DATA DELETE_BUILDING_ERROR buildingId=$buildingId error=$e');
@@ -172,19 +247,19 @@ class FirebaseBuildingRepository implements BuildingRepository {
       developer.log('PATHLUME_DATA FETCH_FLOORS_START buildingId=$buildingId');
       final fRef = _floorsRef(buildingId);
       if (fRef == null) throw Exception('Firebase uninitialized');
-      final snapshot = await fRef.get().timeout(const Duration(seconds: 5));
-      final List<Floor> floors = [];
+      final snapshot = await fRef.get().timeout(_timeout);
+      if (snapshot.metadata.isFromCache) throw Exception('No connection to the cloud');
+      final floors = [for (final doc in snapshot.docs) await _syncToLocal(Floor.fromJson(doc.data()))];
 
-      for (final doc in snapshot.docs) {
-        final data = doc.data();
-        final floor = Floor.fromJson(data);
-        floors.add(floor);
+      final waiting = await _localFallback.waitingUploads();
+      for (final local in await _localFallback.getFloorsForBuilding(buildingId)) {
+        if (waiting.contains('$buildingId/${local.floorId}') && !floors.any((f) => f.floorId == local.floorId)) {
+          floors.add(local);
+        }
       }
-
       floors.sort((a, b) => a.floorNumber.compareTo(b.floorNumber));
       developer.log('PATHLUME_DATA FETCH_FLOORS_SUCCESS count=${floors.length}');
-
-      return [for (final f in floors) await _syncToLocal(f)];
+      return floors;
     } catch (e) {
       developer.log('PATHLUME_DATA FETCH_FLOORS_FALLBACK buildingId=$buildingId error=$e');
       return _localFallback.getFloorsForBuilding(buildingId);
@@ -313,58 +388,17 @@ class FirebaseBuildingRepository implements BuildingRepository {
       coordinateMetadata: floor.coordinateMetadata,
     );
 
-    // Save to local fallback first
+    // On this phone first. It stays on the list until the cloud confirms it.
+    final key = '${floor.buildingId}/${floor.floorId}';
     await _localFallback.saveFloor(updatedFloor);
-
+    await _localFallback.setWaiting(key, true);
     try {
-      developer.log('[PATHLUME_FIRESTORE] SAVE_ROUTE_STARTED');
-      developer.log('[PATHLUME_FIRESTORE] BUILDING_ID=${floor.buildingId}');
-      developer.log('[PATHLUME_FIRESTORE] FLOOR_ID=${floor.floorId}');
-      developer.log('[PATHLUME_FIRESTORE] QR_PAYLOAD=${updatedFloor.qrPayload}');
-      developer.log('[PATHLUME_FIRESTORE] NODE_COUNT=${floor.nodes.length}');
-      developer.log('[PATHLUME_FIRESTORE] EDGE_COUNT=${floor.edges.length}');
-      developer.log('[PATHLUME_FIRESTORE] DESTINATION_COUNT=${floor.destinations.length}');
-      developer.log('[PATHLUME_FIRESTORE] DOCUMENT_PATH=buildings/${floor.buildingId}/floors/${floor.floorId}');
-      developer.log('[PATHLUME_FIRESTORE] WRITE_STARTED');
-
-      final bRef = _buildingsRef;
-      final fRef = _floorsRef(floor.buildingId);
-      if (bRef == null || fRef == null) throw Exception('Firebase uninitialized');
-
-      // 1. Create / update parent building document first
-      final existingBuilding = await _localFallback.getBuildingById(floor.buildingId);
-      final buildingName = existingBuilding?.name ?? 'Building ${floor.buildingId}';
-
-      await bRef.doc(floor.buildingId).set({
-        'buildingId': floor.buildingId,
-        'name': buildingName,
-        'updatedAt': FieldValue.serverTimestamp(),
-        'createdAt': FieldValue.serverTimestamp(),
-      }, SetOptions(merge: true)).timeout(const Duration(seconds: 5));
-
-      developer.log('[PATHLUME_FIRESTORE] PARENT_BUILDING_WRITE_SUCCESS: buildings/${floor.buildingId}');
-
-      // 2. Create / update floor document
-      final jsonMap = updatedFloor.toJson();
-      jsonMap['updatedAt'] = FieldValue.serverTimestamp();
-      if (floor.createdAt == null) {
-        jsonMap['createdAt'] = FieldValue.serverTimestamp();
-      }
-
-      await fRef
-          .doc(floor.floorId)
-          .set(jsonMap, SetOptions(merge: true))
-          .timeout(const Duration(seconds: 5));
-
-      developer.log('[PATHLUME_FIRESTORE] WRITE_SUCCESS');
-    } catch (e, stack) {
-      developer.log('[PATHLUME_FIRESTORE] WRITE_FAILED: $e');
-      developer.log('[PATHLUME_FIRESTORE] STACK: $stack');
-      if (rethrowCloudErrors) {
-        rethrow;
-      }
+      await _upload(key);
+      developer.log('[PATHLUME_FIRESTORE] WRITE_SUCCESS $key');
+    } catch (e) {
+      developer.log('[PATHLUME_FIRESTORE] WRITE_FAILED $key: $e');
+      if (rethrowCloudErrors) rethrow;
     }
-
   }
 
   Future<void> testFirestoreConnection() async {
@@ -394,11 +428,13 @@ class FirebaseBuildingRepository implements BuildingRepository {
   @override
   Future<void> deleteFloor(String buildingId, String floorId) async {
     await _localFallback.deleteFloor(buildingId, floorId);
+    await _localFallback.setWaiting('$buildingId/$floorId', false);
     try {
       developer.log('PATHLUME_DATA DELETE_FLOOR_START buildingId=$buildingId floorId=$floorId');
       final fRef = _floorsRef(buildingId);
       if (fRef == null) throw Exception('Firebase uninitialized');
-      await fRef.doc(floorId).delete();
+      // Offline this never finishes; Firestore repeats it later by itself.
+      await fRef.doc(floorId).delete().timeout(_timeout);
       developer.log('PATHLUME_DATA DELETE_FLOOR_SUCCESS buildingId=$buildingId floorId=$floorId');
     } catch (e) {
       developer.log('PATHLUME_DATA DELETE_FLOOR_ERROR buildingId=$buildingId floorId=$floorId error=$e');

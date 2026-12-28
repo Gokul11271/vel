@@ -38,7 +38,7 @@ class _DestinationListState extends State<DestinationList> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
           child: SearchBar(
             controller: _search,
             hintText: 'Search for a room',

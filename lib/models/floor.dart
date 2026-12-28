@@ -80,12 +80,11 @@ class Floor {
     DateTime? parseDate(dynamic val) {
       if (val == null) return null;
       if (val is String) return DateTime.tryParse(val);
-      if (val.runtimeType.toString().contains('Timestamp')) {
-        try {
-          return (val as dynamic).toDate() as DateTime?;
-        } catch (_) {}
+      try {
+        return (val as dynamic).toDate() as DateTime?; // A Firestore Timestamp.
+      } catch (_) {
+        return null;
       }
-      return null;
     }
 
     final nodesList = (json['nodes'] as List<dynamic>?)

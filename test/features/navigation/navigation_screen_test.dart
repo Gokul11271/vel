@@ -130,7 +130,7 @@ void main() {
     await settle(tester);
 
     expect(find.text('Go straight'), findsOneWidget);
-    expect(find.text('Turn right in 6 m'), findsOneWidget);
+    expect(find.textContaining('Turn right in 6 m'), findsOneWidget);
     expect(calls.where((c) => c.method == 'updateNavigationRoute'), isNotEmpty);
 
     for (int i = 0; i < 20; i++) {

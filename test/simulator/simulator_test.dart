@@ -8,6 +8,8 @@ import 'package:pathlume/models/floor.dart';
 import 'package:pathlume/models/floor_origin.dart';
 import 'package:pathlume/models/qr_payload.dart';
 import 'package:pathlume/services/repositories/firebase_building_repository.dart';
+import 'package:pathlume/features/navigation/presentation/direction_pointer.dart';
+import 'package:pathlume/simulator/demo_building.dart';
 import 'package:pathlume/simulator/floor_arrows.dart';
 import 'package:pathlume/simulator/simulator.dart';
 import 'package:pathlume/simulator/virtual_world.dart';
@@ -150,16 +152,31 @@ void main() {
     service.dispose();
   });
 
+  testWidgets('the demo building can be navigated without mapping first', (tester) async {
+    await loadDemoBuilding(sim.repository);
+    await open(tester);
+    for (final room in ['Room 101', 'Room 102']) {
+      expect(await navigateTo(tester, room), 'Reached the end of the arrows.');
+      expect(sim.world.distanceToRoom(room), lessThan(1));
+      expect(find.byType(DirectionPointer), findsNothing, reason: 'nothing to point at after arriving');
+      await goHome(tester);
+    }
+  });
+
   test('arrows match the rules tested in FloorGeometryTest.kt', () {
     final straight = FloorArrow.along(const [Vector3D(), Vector3D(z: -10)]);
-    expect(straight, hasLength(9));
+    expect(straight, hasLength(13));
     expect(straight.first.yaw.abs(), closeTo(pi, 1e-6));
-    expect(straight[0].z - straight[1].z, closeTo(1, 1e-6));
-    final corner = FloorArrow.along(const [Vector3D(), Vector3D(z: 3.6), Vector3D(x: 5, z: 3.6)]);
+    expect(straight[0].z - straight[1].z, closeTo(0.7, 1e-6));
+    final corner = FloorArrow.along(const [Vector3D(), Vector3D(z: 3.4), Vector3D(x: 5, z: 3.4)]);
     expect(corner.first.yaw, closeTo(0, 1e-6));
     expect(corner.last.yaw, closeTo(pi / 2, 1e-6));
     expect(corner.any((a) => a.yaw > 0.52 && a.yaw < 1.05), isTrue);
     expect(FloorArrow.along(const [Vector3D(x: 1), Vector3D(x: 1)]), isEmpty);
+    final long = FloorArrow.along(const [Vector3D(), Vector3D(z: 8), Vector3D(x: 9, z: 8)]);
+    expect(FloorArrow.visible(long, 0, 0).last.x, inExclusiveRange(0.3, 2), reason: 'not through the wall');
+    expect(FloorArrow.visible(long, 1.5, 8).last.x, greaterThan(7));
+    expect(FloorArrow.visible(const [], 0, 0), isEmpty);
   });
 
   group('Which stored map is used', () {

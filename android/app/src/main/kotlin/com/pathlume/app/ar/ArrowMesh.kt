@@ -1,21 +1,20 @@
 package com.pathlume.app.ar
 
-/** A solid arrow, 0.5 m long, lying flat with its base at y = 0 and pointing along +Z. */
+/** A solid chevron, 0.5 m long and wide, lying flat with its base at y = 0 and pointing along +Z. */
 object ArrowMesh {
     private const val HEIGHT = 0.04f
 
     // Outline as (x, z), starting at the tip.
     private val outline = arrayOf(
         floatArrayOf(0f, 0.25f),
-        floatArrayOf(0.18f, 0f),
-        floatArrayOf(0.07f, 0f),
-        floatArrayOf(0.07f, -0.25f),
-        floatArrayOf(-0.07f, -0.25f),
-        floatArrayOf(-0.07f, 0f),
-        floatArrayOf(-0.18f, 0f)
+        floatArrayOf(0.25f, -0.25f),
+        floatArrayOf(0.11f, -0.25f),
+        floatArrayOf(0f, 0f),
+        floatArrayOf(-0.11f, -0.25f),
+        floatArrayOf(-0.25f, -0.25f)
     )
 
-    val top: FloatArray = listOf(0, 1, 6, 2, 3, 4, 2, 4, 5)
+    val top: FloatArray = listOf(0, 1, 2, 0, 2, 3, 0, 3, 4, 0, 4, 5)
         .flatMap { listOf(outline[it][0], HEIGHT, outline[it][1]) }
         .toFloatArray()
 

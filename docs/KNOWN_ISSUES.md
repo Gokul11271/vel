@@ -11,9 +11,17 @@ In the simulator, 5 degrees off still arrived; 10 degrees or more, or drift of 1
 - The simulator does not run ARCore. A passing simulator test must not close this issue.
 
 ## Issue 8: a second room needs a new scan of the poster
-**Status: open.**
+**Status: built, works in the simulator. Accuracy still needs a real phone.**
 
-After arriving, the app forgets where the visitor is, so they must walk back to the poster.
-- **Proposed fix:** keep the AR session after arrival and offer "Go to another room" from the current position.
-- **Done when:** a visitor can go poster, room A, room B without scanning again. Drift adds up over the
-  longer walk, so this depends on issue 5.
+After arriving, **Go to another room** starts the next route from where the visitor stands.
+- **To check on a phone:** poster, room A, room B, without scanning again. Drift adds up over the longer
+  walk (issue 5), so note how far the arrows are off at room B. **Line up again** at the poster corrects it.
+
+## Issue 11: the cloud database is open and belongs to someone else
+**Status: open. Blocks real buildings.**
+
+The app uses the Firebase project of the original PathLume author. On 28 December 2026 it answered a read
+without any login, so anyone can read the stored maps. The app has no login, so nobody owns a map either.
+- **Proposed fix:** an own Firebase project, a login for the people who map, and Firestore rules: everyone may
+  read a published map, only its owner may change or delete it.
+- **Done when:** rules tests show that a stranger can neither change nor delete a map.

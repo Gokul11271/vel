@@ -2,6 +2,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pathlume/app/app.dart';
+import 'package:pathlume/app/widgets.dart';
 import 'package:pathlume/simulator/simulator.dart';
 import 'harness.dart';
 
@@ -193,7 +194,7 @@ void main() {
       await wait(tester, 2);
       expect(find.textContaining('You have left the route'), findsOneWidget);
       expect(find.text('Go straight'), findsNothing);
-      expect(find.text('Turn around'), findsOneWidget);
+      expect(find.widgetWithText(MessageCard, 'Turn around'), findsOneWidget);
     });
 
     _scenario('the second room on a floor has a direct route', (tester) async {

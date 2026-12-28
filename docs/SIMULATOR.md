@@ -7,17 +7,25 @@ Double-click `run_simulator.bat` (needs Python and an internet connection for th
 It opens http://localhost:8088. Close the black window to stop it.
 Maps are kept in memory only: reloading the page deletes them.
 
-## Test round
-1. On the phone: **REGISTER BUILDING**, enter a name, then **START FLOOR REGISTRATION**.
-2. Press **Stand at the poster**, then **+ ADD START NODE**.
-3. Walk with W/A/S/D and turn with Q/E. Tap **+ ADD NODE** every 1-2 m and at every corner.
-4. At a room: **+ ADD NODE**, **MARK DESTINATION**, enter a name, **SAVE ROUTE & GENERATE QR**.
+## Quick look
+A demo building is already mapped and its QR code hangs on the virtual wall:
+1. On the phone tap **Scan QR code** and choose a room.
+2. Tap **Start navigation**, then **I am facing the poster**.
+3. The pointer shows that the path is behind you. Press **Follow the arrows** and watch the camera.
+
+## Test round with your own map
+1. On the phone: **Add building**, enter a name, then **Start mapping**.
+2. Press **Stand at the poster**, then **Add start point**.
+3. Walk with W/A/S/D and turn with Q/E. Tap **Add point** every 1-2 m and at every corner.
+4. At a room: tap **Destination**, enter a name and kind, then **Save and create QR code**.
    The code is hung on the virtual wall automatically.
-5. Go back to the home screen, press **Stand at the poster**, tap **NAVIGATE** and choose the room.
-6. Tap **START NAVIGATION**, then **I AM FACING THE POSTER**, then press **Follow the arrows**.
+5. Go back to the home screen, press **Stand at the poster**, tap **Scan QR code** and choose the room.
+6. Tap **Start navigation**, then **I am facing the poster**, then press **Follow the arrows**.
    The walker sees only the arrows. "Distance to the real rooms" shows whether they led to the right door.
 
-Repeat with **RE-REGISTER FLOOR** to test a second QR code. The switches test an old poster,
+After arriving, **Go to another room** starts the next route without a new scan.
+
+Repeat with **Map again** to test a second QR code. The switches test an old poster,
 a covered camera and tracking drift.
 
 ## What it cannot test

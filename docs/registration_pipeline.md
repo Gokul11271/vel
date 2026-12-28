@@ -54,9 +54,9 @@ Floor registration follows an explicit, strict state machine preventing invalid 
    - Bidirectional traversal supported for symmetric pathfinding.
 
 4. **Semantic Markers**:
-   - `MARK TURN`: Marks current node as turn junction without duplicate node creation.
-   - `MARK DOOR`: Attaches door attribute to current node.
-   - `MARK DESTINATION`: Attaches named destination label (e.g., "Lab 101") to node.
+   - `Turn`: Marks current node as turn junction without duplicate node creation.
+   - `Door`: Attaches door attribute to current node.
+   - `Destination`: Attaches named destination label (e.g., "Lab 101") to node.
 
 ---
 
