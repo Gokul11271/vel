@@ -58,6 +58,7 @@ class ARCoreManager(private val context: Context) {
                     camera.trackingState,
                     anchorManager.hasActiveAnchor()
                 )
+                trackingProblem = camera.trackingFailureReason.name
                 latestAnchors = anchorManager.currentPoses().map { (id, pose) -> poseMap(id, pose) }
                 renderer.activeAnchors = anchorManager.visibleAnchors()
             }
@@ -96,6 +97,7 @@ class ARCoreManager(private val context: Context) {
         anchorManager.clearAnchors()
         sessionManager.destroySession()
         latestPoseData = null
+        trackingProblem = "NONE"
         latestAnchors = emptyList()
     }
 
@@ -139,6 +141,11 @@ class ARCoreManager(private val context: Context) {
         anchorManager.remove(id)
         renderer.activeAnchors = anchorManager.visibleAnchors()
     }
+
+    /** Why ARCore does not know the position, or NONE. */
+    @Volatile
+    var trackingProblem: String = "NONE"
+        private set
 
     /** The anchors as they were in the same frame as [latestPoseData]. */
     @Volatile

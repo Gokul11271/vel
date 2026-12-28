@@ -49,6 +49,9 @@ class FakePhone {
   bool isStreaming = false;
   bool isCameraBusy = false;
   int sessionAge = 0;
+
+  /// ARCore's reason while it has lost its position.
+  String? trackingProblem;
   int sessionsStarted = 0;
   int anchors = 0;
   int routePoints = 0;
@@ -131,14 +134,17 @@ class FakePhone {
     if (hasSession) sessionAge++;
     final state = !hasSession
         ? 'STOPPED'
-        : sessionAge < 4
-            ? 'INITIALIZING'
-            : 'TRACKING';
+        : trackingProblem != null
+            ? 'PAUSED'
+            : sessionAge < 4
+                ? 'INITIALIZING'
+                : 'TRACKING';
     unawaited(tester.binding.defaultBinaryMessenger.handlePlatformMessage(
       'com.pathlume.app/ar_events',
       const StandardMethodCodec().encodeSuccessEnvelope({
         'trackingState': state,
         'isFloorFound': true,
+        'trackingProblem': trackingProblem ?? 'NONE',
         'anchors': [
           for (int i = 1; i <= anchors; i++)
             {

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pathlume/app/app.dart';
 import 'package:pathlume/app/widgets.dart';
+import 'package:pathlume/models/qr_payload.dart';
 import 'package:pathlume/simulator/simulator.dart';
 import 'harness.dart';
 
@@ -160,6 +161,19 @@ void main() {
   });
 
   group('fixed bug:', () {
+    _scenario('a route code typed with capitals and spaces opens the map', (tester) async {
+      await _mapFloor(tester, toRoom102, 'Room 102');
+      final payload = QRPayload.deserialize(sim.world.posterPayload!)!;
+      sim.world.posterPayload = null;
+      await tap(tester, find.text('Scan QR code'));
+      await tap(tester, find.text('Enter the code instead'));
+      await tester.enterText(
+          find.byType(TextField), ' ${payload.buildingId.toUpperCase()} / ${payload.floorId.toUpperCase()} ');
+      await tap(tester, find.text('Continue'));
+      await wait(tester);
+      expect(find.text('Room 102'), findsOneWidget);
+    });
+
     _scenario('AR starts when a mapping screen is reopened quickly', (tester) async {
       await _mapFloor(tester, toRoom102, 'Room 102');
       await tap(tester, find.text('Test building'));
@@ -178,7 +192,7 @@ void main() {
       final other = Object();
       sim.world.acquireCamera(other);
       await createFloor(tester);
-      expect(find.textContaining('press Reset to start again'), findsOneWidget);
+      expect(find.textContaining('Press Reset to start again'), findsOneWidget);
       sim.world.releaseCamera(other);
       await tap(tester, find.text('Reset'));
       await wait(tester, 2);

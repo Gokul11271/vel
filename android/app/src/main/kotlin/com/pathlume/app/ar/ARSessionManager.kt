@@ -54,7 +54,9 @@ class ARSessionManager(private val context: Context) {
             }
 
             val config = Config(session).apply {
-                // The focus mode stays at ARCore's default: auto focus makes tracking worse.
+                // Mapping and navigating start at arm's length from a wall. With ARCore's
+                // default fixed focus that is blurred on many phones, and tracking stops.
+                focusMode = Config.FocusMode.AUTO
                 updateMode = Config.UpdateMode.LATEST_CAMERA_IMAGE
                 lightEstimationMode = Config.LightEstimationMode.DISABLED
                 planeFindingMode = Config.PlaneFindingMode.HORIZONTAL

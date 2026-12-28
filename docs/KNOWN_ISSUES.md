@@ -31,11 +31,21 @@ without any login, so anyone can read the stored maps. The app has no login, so 
 
 Found on a phone on 28 December 2026: right at first, shifted after turning round or walking on.
 - **Likely cause:** ARCore corrects its coordinates while it learns the building. The arrows and the saved map used the
-  numbers from the moment of the tap. Also, the floor height was guessed until the floor was found, auto-focus
-  was forced on, and arrows behind the visitor were hidden.
+  numbers from the moment of the tap. Also, the floor height was guessed until the floor was found, and arrows
+  behind the visitor were hidden.
 - **Fix:** every node hangs on an ARCore anchor, and the arrows and the saved map follow it. While navigating, an
   invisible anchor every 3 m keeps the arrows nearby in place.
 - **Not fixed by this:** real drift on long walks or past plain walls and shiny floors (issue 5).
 - **Maps saved before 1.2.0** may hold shifted positions. Map those floors again.
 - **Done when:** on a phone, map 20 m with one turn, walk back to the start, and every marker is within 0.3 m of its
   tape mark on the floor; the same after saving, scanning and navigating.
+
+## Issue 13: the button for adding points seemed to be missing
+**Status: fixed in the code (1.2.1). Must be confirmed on a phone.**
+
+Found on a phone with 1.2.0. While ARCore has no position the button was disabled, and a disabled button is almost
+transparent over the camera picture.
+- **Likely trigger:** 1.2.0 switched camera auto-focus off. At arm's length from a wall the picture is then blurred on
+  many phones and tracking stops. Auto-focus is on again, as in 1.1.0.
+- **Fix:** the button is always visible. Tapping it while there is no position says why, with ARCore's own reason.
+- **Done when:** on the same phone, the button is visible all the time and a start point can be added at the wall.

@@ -180,7 +180,7 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
 
   Future<void> _showManualInputDialog() async {
     final code = await showDialog<String>(context: context, builder: (_) => const _CodeDialog());
-    if (code != null && code.isNotEmpty && mounted) await _validateAndReturn(code);
+    if (code != null && code.isNotEmpty && mounted) await _validateAndReturn(QRPayload.cleanTyped(code));
   }
 
   @override
@@ -258,7 +258,7 @@ class _CodeDialogState extends State<_CodeDialog> {
           autocorrect: false,
           decoration: const InputDecoration(
             labelText: 'Route code',
-            helperText: 'Shown under the QR code, for example B001/F001',
+            helperText: 'Shown under the QR code, for example bmjk2x9qa/fmjk2x9qb. Capitals do not matter.',
             helperMaxLines: 2,
           ),
           onSubmitted: (_) => _submit(),

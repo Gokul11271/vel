@@ -97,6 +97,9 @@ class SimulatedARService implements ARService {
   Map<int, ARPose> get anchorPoses => const {};
 
   @override
+  TrackingProblem get trackingProblem => TrackingProblem.none;
+
+  @override
   bool get isFloorFound => true;
 
   @override

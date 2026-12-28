@@ -156,11 +156,18 @@ class _FloorRegistrationScreenState extends State<FloorRegistrationScreen> {
     super.dispose();
   }
 
+  String get _whyNotReady {
+    if (_problem == ArProblem.unsupported) return 'This phone does not support AR, so it cannot map a floor.';
+    if (_problem == ArProblem.noCameraPermission) return 'Allow the camera first.';
+    if (_trackingState == ARTrackingState.error) return 'AR could not start. Press Reset to try again.';
+    return 'The phone does not know its position yet. ${_arService.trackingProblem.advice}';
+  }
+
   /// Adds a node where the phone is now. Returns whether that worked.
   Future<bool> _handleAddNode() async {
     if (_isAdding) return false;
     if (_trackingState != ARTrackingState.tracking) {
-      _showWarning('The phone does not know its position yet. Move it slowly and try again.');
+      _showWarning(_whyNotReady);
       return false;
     }
     if (_engine.capturedNodes.isEmpty) {
@@ -280,7 +287,7 @@ class _FloorRegistrationScreenState extends State<FloorRegistrationScreen> {
     }
 
     if (_trackingState != ARTrackingState.tracking) {
-      _showWarning('The phone does not know its position yet. Move it slowly and try again.');
+      _showWarning(_whyNotReady);
       return;
     }
     if (_currentPose.position.horizontalDistanceTo(_engine.capturedNodes.last.position) >= _sameSpotMeters) {
@@ -501,11 +508,19 @@ class _FloorRegistrationScreenState extends State<FloorRegistrationScreen> {
         text: 'Point it at the floor so it can find its position.',
       );
     }
+    if (_trackingState == ARTrackingState.paused) {
+      return MessageCard(
+        tone: Tone.attention,
+        icon: Icons.threesixty,
+        title: 'Finding the position',
+        text: _arService.trackingProblem.advice,
+      );
+    }
     return const MessageCard(
       tone: Tone.attention,
       icon: Icons.motion_photos_paused_outlined,
       title: 'AR has stopped',
-      text: 'Point the phone at the floor, or press Reset to start again.',
+      text: 'Press Reset to start again.',
     );
   }
 
@@ -534,7 +549,9 @@ class _FloorRegistrationScreenState extends State<FloorRegistrationScreen> {
         Row(children: [
           Expanded(
             child: FilledButton.icon(
-              onPressed: _trackingState == ARTrackingState.tracking && !_isSaving ? _handleAddNode : null,
+              // Never disabled while tracking is lost: a disabled button is almost
+              // invisible over the camera picture. Tapping it says what is wrong.
+              onPressed: _isSaving ? null : _handleAddNode,
               icon: const Icon(Icons.add_location_alt_outlined),
               label: Text(hasStarted ? 'Add point ${_engine.capturedNodes.length}' : 'Add start point'),
             ),

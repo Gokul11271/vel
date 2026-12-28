@@ -15,6 +15,12 @@ class QRPayload {
 
   String serializeLegacy() => 'PATHLUME:$buildingId:$floorId:$originId:$timestamp';
 
+  /// Keyboards add spaces and capitals, but the IDs of this app have neither.
+  static String cleanTyped(String code) {
+    final compact = code.replaceAll(RegExp(r'\s'), '');
+    return RegExp(r'^b[0-9a-z]{8}/f[0-9a-z]{8}$', caseSensitive: false).hasMatch(compact) ? compact.toLowerCase() : compact;
+  }
+
   static QRPayload? deserialize(String raw) {
     final trimmed = raw.trim();
     if (trimmed.startsWith('PATHLUME_V1|')) {

@@ -73,6 +73,7 @@ class AndroidARService implements ARService {
     _hasSession = false;
     _anchorPoses = const {};
     _isFloorFound = false;
+    _trackingProblem = TrackingProblem.none;
     unawaited(_eventSubscription?.cancel());
     _eventSubscription = null;
     await _call('stopARSession');
@@ -84,6 +85,7 @@ class AndroidARService implements ARService {
     if (event['anchors'] case final List<Object?> anchors) {
       _anchorPoses = {for (final json in anchors.cast<Map<Object?, Object?>>()) _anchor(json).id: _anchor(json).pose};
     }
+    _trackingProblem = TrackingProblem.fromString(event['trackingProblem'] as String?);
     _isFloorFound = event['isFloorFound'] as bool? ?? true;
     if (event.containsKey('trackingState')) {
       _addState(ARTrackingStateX.fromString(event['trackingState'] as String?));
@@ -141,6 +143,10 @@ class AndroidARService implements ARService {
   Map<int, ARPose> _anchorPoses = const {};
   @override
   Map<int, ARPose> get anchorPoses => _anchorPoses;
+
+  TrackingProblem _trackingProblem = TrackingProblem.none;
+  @override
+  TrackingProblem get trackingProblem => _trackingProblem;
 
   bool _isFloorFound = false;
   @override

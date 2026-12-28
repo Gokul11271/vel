@@ -86,6 +86,39 @@ void main() {
     await finish(tester, phone);
   });
 
+  // Found on a phone: the button for adding points seemed to be missing. It was
+  // disabled, and therefore almost transparent over the camera picture.
+  testWidgets('the button for adding points is always there and explains itself', (tester) async {
+    final phone = FakePhone(tester)..trackingProblem = 'INSUFFICIENT_FEATURES';
+    await start(tester);
+    push(mapping());
+    void expectButton(String label) {
+      final button = find.widgetWithText(FilledButton, label);
+      expect(button.hitTestable(), findsOneWidget);
+      expect(tester.widget<FilledButton>(button).enabled, isTrue);
+    }
+
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expectButton('Add start point');
+    await wait(tester, 2);
+    expectButton('Add start point');
+    await tap(tester, find.text('Add start point'));
+    expect(find.descendant(of: find.byType(SnackBar), matching: find.textContaining('plain surface')), findsOneWidget);
+    expect(phone.anchors, 0);
+
+    phone.trackingProblem = null;
+    await wait(tester, 6);
+    await tap(tester, find.text('Add start point'));
+    await wait(tester, 1);
+    expect(phone.anchors, 1);
+    expectButton('Add point 1');
+    phone.trackingProblem = 'EXCESSIVE_MOTION';
+    await wait(tester, 1);
+    expectButton('Add point 1');
+    await finish(tester, phone);
+  });
+
   // Most of these seeds caught a bug while the camera hand-over was written.
   for (final seed in [1, 2, 4, 7, 8, 21, 24, 28, 35, 39]) {
     testWidgets('400 random screen changes, run $seed', (tester) async {

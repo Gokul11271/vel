@@ -299,11 +299,11 @@ class _NavigationScreenState extends State<NavigationScreen> {
                             if (_isTestMode)
                               const MessageCard(icon: Icons.science_outlined, title: 'Simulated walking, not real AR'),
                             if (_localizationService.state == LocalizationState.lost)
-                              const MessageCard(
+                              MessageCard(
                                 tone: Tone.attention,
                                 icon: Icons.motion_photos_paused_outlined,
                                 title: 'The camera lost its position',
-                                text: 'Point it at the floor ahead and move slowly.',
+                                text: _arService.trackingProblem.advice,
                               ),
                             // Screen readers announce a new instruction by themselves.
                             Semantics(liveRegion: true, child: _buildGuidance()),
@@ -375,11 +375,16 @@ class _NavigationScreenState extends State<NavigationScreen> {
       children: [
         ValueListenableBuilder<bool>(
           valueListenable: _localizationService.canAlign,
-          builder: (context, ready, _) => FilledButton.icon(
-            onPressed: ready ? _localizationService.confirmAlignment : null,
-            icon: const Icon(Icons.my_location),
-            label: Text(ready ? 'I am facing the poster' : 'Move the phone slowly...'),
-          ),
+          builder: (context, ready, _) => ready
+              ? FilledButton.icon(
+                  onPressed: _localizationService.confirmAlignment,
+                  icon: const Icon(Icons.my_location),
+                  label: const Text('I am facing the poster'),
+                )
+              : StreamBuilder(
+                  stream: _arService.poseStream,
+                  builder: (context, _) => Text('Not ready yet. ${_arService.trackingProblem.advice}'),
+                ),
         ),
       ],
     );

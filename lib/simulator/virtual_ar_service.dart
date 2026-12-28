@@ -176,6 +176,9 @@ class VirtualARService implements ARService {
   Map<int, ARPose> get anchorPoses => {for (final a in _anchors.entries) a.key: a.value.pose};
 
   @override
+  TrackingProblem get trackingProblem => conditions.blocked ? TrackingProblem.tooPlain : TrackingProblem.none;
+
+  @override
   bool get isFloorFound => true;
 
   @override

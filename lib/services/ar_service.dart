@@ -23,6 +23,9 @@ abstract class ARService {
   /// date. These do not. They belong to the pose that was sent last.
   Map<int, ARPose> get anchorPoses;
 
+  /// Why tracking is lost at the moment.
+  TrackingProblem get trackingProblem;
+
   /// Until AR has found the floor, its height is a guess.
   bool get isFloorFound;
   Future<bool> resetARSession();
