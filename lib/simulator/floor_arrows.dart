@@ -17,20 +17,25 @@ class FloorArrow {
           Vector3D(x: x + px * cos(yaw) + pz * sin(yaw), y: y, z: z - px * sin(yaw) + pz * cos(yaw)),
       ];
 
-  /// The arrows to show from (x, z), ending shortly after the next corner.
-  static List<FloorArrow> visible(List<FloorArrow> arrows, double x, double z) {
+  /// The arrows to show from (x, z), ending shortly after the next corner in both
+  /// directions. With [showAll], for mapping, only the distance counts.
+  static List<FloorArrow> visible(List<FloorArrow> arrows, double x, double z, {bool showAll = false}) {
     if (arrows.isEmpty) return arrows;
     double distance(FloorArrow a) => sqrt(pow(a.x - x, 2) + pow(a.z - z, 2));
     var nearest = 0;
     for (int i = 1; i < arrows.length; i++) {
       if (distance(arrows[i]) < distance(arrows[nearest])) nearest = i;
     }
-    var corner = nearest;
-    while (corner < arrows.length && cos(arrows[corner].yaw - arrows[nearest].yaw) >= 0.5) {
-      corner++;
+    bool isPastCorner(int i) => cos(arrows[i].yaw - arrows[nearest].yaw) < 0.5;
+    var next = nearest, previous = nearest;
+    while (next < arrows.length && !isPastCorner(next)) {
+      next++;
+    }
+    while (previous >= 0 && !isPastCorner(previous)) {
+      previous--;
     }
     return [
-      for (final a in arrows.sublist(max(0, nearest - 1), min(arrows.length, corner + 2)))
+      for (final a in showAll ? arrows : arrows.sublist(max(0, previous - 1), min(arrows.length, next + 2)))
         if (distance(a) <= 12) a,
     ];
   }

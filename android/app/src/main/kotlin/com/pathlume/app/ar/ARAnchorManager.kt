@@ -4,55 +4,53 @@ import android.util.Log
 import com.google.ar.core.Anchor
 import com.google.ar.core.Pose
 import com.google.ar.core.Session
+import com.google.ar.core.TrackingState
 import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.ConcurrentHashMap
-import kotlin.math.sqrt
 
+/**
+ * Fixed places in the building. ARCore corrects its coordinates while it learns
+ * the surroundings, so only the current pose of an anchor says where the place
+ * is now; the numbers from when it was created go out of date.
+ */
 class ARAnchorManager {
     companion object {
         private const val TAG = "PATHLUME_AR"
     }
 
-    private val activeAnchors = CopyOnWriteArrayList<Anchor>()
-    private val anchorReferencePoses = ConcurrentHashMap<Anchor, Pose>()
+    private class Entry(val id: Int, val anchor: Anchor, val isVisible: Boolean)
 
-    fun createAnchorAtPose(session: Session, pose: Pose): Anchor? {
+    private val entries = CopyOnWriteArrayList<Entry>()
+    private var nextId = 1
+
+    /** Returns the id of the new anchor, or null if ARCore could not create it. */
+    fun create(session: Session, pose: Pose, isVisible: Boolean): Int? {
         return try {
-            val anchor = session.createAnchor(pose)
-            activeAnchors.add(anchor)
-            anchorReferencePoses[anchor] = pose
-            Log.i(TAG, "PATHLUME_AR ANCHOR_CREATED id=${anchor.hashCode()} pos=(${pose.tx()}, ${pose.ty()}, ${pose.tz()}) total_count=${activeAnchors.size}")
-            anchor
+            val entry = Entry(nextId++, session.createAnchor(pose), isVisible)
+            entries.add(entry)
+            Log.i(TAG, "PATHLUME_AR ANCHOR_CREATED id=${entry.id} count=${entries.size}")
+            entry.id
         } catch (e: Exception) {
-            Log.e(TAG, "PATHLUME_AR ANCHOR_FAILED pos=(${pose.tx()}, ${pose.ty()}, ${pose.tz()})", e)
+            Log.e(TAG, "PATHLUME_AR ANCHOR_FAILED", e)
             null
         }
     }
 
-    fun getObservedAnchorDisplacementMeters(anchor: Anchor): Float {
-        val ref = anchorReferencePoses[anchor] ?: return 0f
-        val curr = anchor.pose
-        val dx = curr.tx() - ref.tx()
-        val dy = curr.ty() - ref.ty()
-        val dz = curr.tz() - ref.tz()
-        val dist = sqrt(dx * dx + dy * dy + dz * dz)
-        if (dist > 0.05f) {
-            Log.d(TAG, "PATHLUME_AR ANCHOR_DISPLACEMENT id=${anchor.hashCode()} displacement_m=${String.format("%.3f", dist)} ref=(${ref.tx()}, ${ref.ty()}, ${ref.tz()}) curr=(${curr.tx()}, ${curr.ty()}, ${curr.tz()})")
-        }
-        return dist
+    /** Where the anchors are in the coordinates of the current frame. */
+    fun currentPoses(): Map<Int, Pose> =
+        entries.filter { it.anchor.trackingState == TrackingState.TRACKING }.associate { it.id to it.anchor.pose }
+
+    fun remove(id: Int) {
+        val entry = entries.find { it.id == id } ?: return
+        entries.remove(entry)
+        entry.anchor.detach()
     }
 
     fun clearAnchors() {
-        Log.i(TAG, "PATHLUME_AR ANCHORS_CLEARED count=${activeAnchors.size}")
-        for (anchor in activeAnchors) {
-            anchor.detach()
-        }
-        activeAnchors.clear()
-        anchorReferencePoses.clear()
+        for (entry in entries) entry.anchor.detach()
+        entries.clear()
     }
 
-    fun getActiveAnchors(): List<Anchor> = ArrayList(activeAnchors)
-    fun hasActiveAnchor(): Boolean = activeAnchors.isNotEmpty()
+    fun visibleAnchors(): List<Anchor> = entries.filter { it.isVisible }.map { it.anchor }
+    fun count(): Int = entries.size
+    fun hasActiveAnchor(): Boolean = entries.isNotEmpty()
 }
-
-

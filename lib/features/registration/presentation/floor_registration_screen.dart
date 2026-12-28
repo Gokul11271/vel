@@ -47,7 +47,11 @@ class _FloorRegistrationScreenState extends State<FloorRegistrationScreen> {
   StreamSubscription<ARTrackingState>? _trackingSubscription;
   StreamSubscription<ARPose>? _poseSubscription;
 
-  int _placedAnchorCount = 0;
+  /// The anchor of every node, in the same order.
+  final List<int> _nodeAnchors = [];
+  List<Vector3D> _drawnPoints = [];
+  bool _isAdding = false;
+  bool _wasFloorWarningShown = false;
   bool _isSaving = false;
 
   @override
@@ -117,6 +121,7 @@ class _FloorRegistrationScreenState extends State<FloorRegistrationScreen> {
         setState(() {
           _currentPose = pose;
         });
+        _followAnchors();
       }
     });
 
@@ -153,58 +158,87 @@ class _FloorRegistrationScreenState extends State<FloorRegistrationScreen> {
 
   /// Adds a node where the phone is now. Returns whether that worked.
   Future<bool> _handleAddNode() async {
+    if (_isAdding) return false;
     if (_trackingState != ARTrackingState.tracking) {
       _showWarning('The phone does not know its position yet. Move it slowly and try again.');
       return false;
     }
-
-    final pose = _currentPose;
     if (_engine.capturedNodes.isEmpty) {
       // Visitors are aligned by facing the poster, so the direction matters.
-      if (pose.rotation.headingRadians == null) {
+      if (_currentPose.rotation.headingRadians == null) {
         _showWarning('Hold the phone upright and point it straight at the start poster.');
         return false;
       }
-      _engine.setStartPoint(pose);
-      if (_engine.capturedNodes.isEmpty) {
-        _showWarning('Registration is not ready yet. Wait a moment and try again.');
-        return false;
-      }
-    } else {
-      _engine.startWalking();
-      final result = _engine.addNode(position: pose.position, rotation: pose.rotation);
-      if (!result.success) {
-        _showWarning(result.warningMessage ?? 'The node could not be added.');
+      // A second tap starts anyway: a shiny floor may never be found.
+      if (!_arService.isFloorFound && !_wasFloorWarningShown) {
+        _wasFloorWarningShown = true;
+        _showWarning('The floor is not found yet. Point the phone at the floor for a moment, then face the wall again.');
         return false;
       }
     }
 
-    if (await _arService.addNodeAnchor(pose.position.x, pose.position.y, pose.position.z)) {
-      _placedAnchorCount++;
+    _isAdding = true;
+    try {
+      // The anchor says where the phone is at this very moment.
+      final anchor = await _arService.addAnchor();
+      if (!mounted) return false;
+      if (anchor == null) {
+        _showWarning('The point could not be fixed in place. Move the phone slowly and try again.');
+        return false;
+      }
+      final problem = _addNodeAt(anchor.pose);
+      if (problem != null) {
+        await _arService.removeAnchor(anchor.id);
+        _showWarning(problem);
+        return false;
+      }
+      _nodeAnchors.add(anchor.id);
+    } finally {
+      _isAdding = false;
     }
-
-    // Update native 3D route ribbon geometry
-    final points = _engine.capturedNodes.map((n) => n.position).toList();
-    Vector3D? dest;
-    if (_engine.capturedDestinations.isNotEmpty) {
-      final lastDestNodeId = _engine.capturedDestinations.last.nodeId;
-      final destNode = _engine.capturedNodes.firstWhere(
-        (n) => n.nodeId == lastDestNodeId,
-        orElse: () => _engine.capturedNodes.last,
-      );
-      dest = destNode.position;
-    }
-    await _arService.updateNavigationRoute(
-      points,
-      dest ?? (points.isNotEmpty ? points.last : const Vector3D()),
-    );
-
+    await _drawPath();
     if (mounted) {
       setState(() {});
       final added = _engine.capturedNodes.length - 1;
       showMessage(context, added == 0 ? 'Start point added' : 'Point $added added');
     }
     return true;
+  }
+
+  /// Returns why the node was refused, or null.
+  String? _addNodeAt(ARPose pose) {
+    if (_engine.capturedNodes.isEmpty) {
+      _engine.setStartPoint(pose);
+      return _engine.capturedNodes.isEmpty ? 'Registration is not ready yet. Wait a moment and try again.' : null;
+    }
+    _engine.startWalking();
+    final result = _engine.addNode(position: pose.position, rotation: pose.rotation);
+    return result.success ? null : result.warningMessage ?? 'The node could not be added.';
+  }
+
+  /// AR keeps correcting where the anchors are; the map and arrows follow them.
+  void _followAnchors() {
+    if (_nodeAnchors.isEmpty || _isSaving || _isAdding) return;
+    final poses = _arService.anchorPoses;
+    _engine.moveNodes([for (final id in _nodeAnchors) poses[id]]);
+    final points = _engine.capturedNodes;
+    for (int i = 0; i < points.length && i < _drawnPoints.length; i++) {
+      if (points[i].position.distanceTo(_drawnPoints[i]) > 0.01) {
+        _drawPath();
+        return;
+      }
+    }
+  }
+
+  Future<void> _drawPath() async {
+    final points = _drawnPoints = [for (final n in _engine.capturedNodes) n.position];
+    if (points.isEmpty) return;
+    var end = points.last;
+    if (_engine.capturedDestinations.isNotEmpty) {
+      final id = _engine.capturedDestinations.last.nodeId;
+      end = _engine.capturedNodes.firstWhere((n) => n.nodeId == id).position;
+    }
+    await _arService.updateNavigationRoute(points, end, showAll: true);
   }
 
   void _showWarning(String message) {
@@ -231,7 +265,8 @@ class _FloorRegistrationScreenState extends State<FloorRegistrationScreen> {
       buildingId: widget.buildingId,
       floorId: widget.floorId,
     );
-    _placedAnchorCount = 0;
+    _nodeAnchors.clear();
+    _drawnPoints = [];
     await _restartAR();
   }
 
@@ -275,7 +310,9 @@ class _FloorRegistrationScreenState extends State<FloorRegistrationScreen> {
     );
     if (result == null || !mounted) return;
     final (name, category) = result;
-    _engine.markDestination(position: node.position, name: name, category: category);
+    // AR may have moved the node while the dialog was open.
+    final position = _engine.capturedNodes.last.position;
+    _engine.markDestination(position: position, name: name, category: category);
     setState(() {});
     showMessage(context, '"$name" added');
   }
@@ -402,7 +439,7 @@ class _FloorRegistrationScreenState extends State<FloorRegistrationScreen> {
                             isChecking: _isCheckingARCore,
                             problem: problem,
                             more: [
-                              ('Markers', '$_placedAnchorCount'),
+                              ('Markers', '${_nodeAnchors.length}'),
                               ('Points', '${_engine.capturedNodes.length}'),
                               ('Destinations', '${_engine.capturedDestinations.length}'),
                             ],
@@ -427,6 +464,14 @@ class _FloorRegistrationScreenState extends State<FloorRegistrationScreen> {
 
   Widget _buildGuidance() {
     if (_trackingState == ARTrackingState.tracking) {
+      if (_engine.capturedNodes.isEmpty && !_arService.isFloorFound) {
+        return const MessageCard(
+          tone: Tone.primary,
+          icon: Icons.threesixty,
+          title: 'First show the phone the floor',
+          text: 'Point it at the floor and move it slowly. Markers only stay in place once the floor is found.',
+        );
+      }
       if (_engine.capturedNodes.isEmpty) {
         return const MessageCard(
           tone: Tone.primary,

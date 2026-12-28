@@ -50,18 +50,24 @@ object RouteLayout {
     }
 
     /**
-     * The arrows to show from (x, z). They end shortly after the next corner:
-     * the phone does not know the walls and would draw the rest through them.
+     * The arrows to show from (x, z). They end shortly after the next corner in
+     * both directions: the phone does not know the walls and would draw the rest
+     * through them. With [showAll], for mapping, only the distance counts.
      */
-    fun visible(arrows: List<FloorArrow>, x: Float, z: Float): List<FloorArrow> {
+    fun visible(arrows: List<FloorArrow>, x: Float, z: Float, showAll: Boolean = false): List<FloorArrow> {
         fun distance(a: FloorArrow) = sqrt((a.x - x) * (a.x - x) + (a.z - z) * (a.z - z))
         val nearest = arrows.indices.minByOrNull { distance(arrows[it]) } ?: return emptyList()
-        val corner = (nearest until arrows.size).firstOrNull {
-            val turn = abs(arrows[it].yawDegrees - arrows[nearest].yawDegrees) % 360f
-            min(turn, 360f - turn) > CORNER_DEGREES
-        } ?: arrows.size
-        return arrows.subList(max(0, nearest - 1), min(arrows.size, corner + ARROWS_AFTER_CORNER))
-            .filter { distance(it) <= VISIBLE_DISTANCE }
+        fun isPastCorner(i: Int): Boolean {
+            val turn = abs(arrows[i].yawDegrees - arrows[nearest].yawDegrees) % 360f
+            return min(turn, 360f - turn) > CORNER_DEGREES
+        }
+        val next = (nearest until arrows.size).firstOrNull(::isPastCorner) ?: arrows.size
+        val previous = (nearest downTo 0).firstOrNull(::isPastCorner) ?: -1
+        val shown = if (showAll) arrows else arrows.subList(
+            max(0, previous - ARROWS_AFTER_CORNER + 1),
+            min(arrows.size, next + ARROWS_AFTER_CORNER)
+        )
+        return shown.filter { distance(it) <= VISIBLE_DISTANCE }
     }
 
     private fun distinct(route: List<FloatArray>): List<FloatArray> {

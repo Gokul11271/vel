@@ -58,7 +58,8 @@ class ARCoreManager(private val context: Context) {
                     camera.trackingState,
                     anchorManager.hasActiveAnchor()
                 )
-                renderer.activeAnchors = anchorManager.getActiveAnchors()
+                latestAnchors = anchorManager.currentPoses().map { (id, pose) -> poseMap(id, pose) }
+                renderer.activeAnchors = anchorManager.visibleAnchors()
             }
 
             isSessionActive = true
@@ -95,6 +96,7 @@ class ARCoreManager(private val context: Context) {
         anchorManager.clearAnchors()
         sessionManager.destroySession()
         latestPoseData = null
+        latestAnchors = emptyList()
     }
 
     fun placeTestMarker(): Boolean {
@@ -110,58 +112,49 @@ class ARCoreManager(private val context: Context) {
             } else {
                 Pose.makeTranslation(0f, -0.1f, -1.0f)
             }
-            val anchor = anchorManager.createAnchorAtPose(session, pose)
-            anchor != null
+            anchorManager.create(session, pose, isVisible = true) != null
         } catch (t: Throwable) {
             Log.e(TAG, "placeTestMarker failed safely", t)
             false
         }
     }
 
-    fun addNodeAnchor(x: Float, y: Float, z: Float): Boolean {
-        Log.i(TAG, "PATHLUME_AR ANCHOR_CREATE_START pos=($x, $y, $z)")
-        val session = sessionManager.arSession
-        if (session == null) {
-            Log.w(TAG, "PATHLUME_AR ANCHOR_CREATE_FAILED reason=null_session")
-            return false
-        }
-        return try {
-            val lastPose = latestPoseData
-            Log.i(TAG, "PATHLUME_AR ANCHOR_CREATE_PRE_CHECK tracking_state=${lastPose?.trackingState ?: "UNKNOWN"}")
-
-            val existing = anchorManager.getActiveAnchors().find { a ->
-                val p = a.pose
-                val dx = p.tx() - x
-                val dy = p.ty() - y
-                val dz = p.tz() - z
-                (dx * dx + dy * dy + dz * dz) < 0.0025f
-            }
-            if (existing != null) {
-                renderer.activeAnchors = anchorManager.getActiveAnchors()
-                Log.i(TAG, "PATHLUME_AR ANCHOR_EXISTS pos=($x, $y, $z) count=${anchorManager.getActiveAnchors().size}")
-                return true
-            }
-
-            val pose = Pose.makeTranslation(x, y, z)
-            val anchor = anchorManager.createAnchorAtPose(session, pose)
-            if (anchor != null) {
-                renderer.activeAnchors = anchorManager.getActiveAnchors()
-                val currentTracking = getTrackingState()
-                Log.i(TAG, "PATHLUME_AR ANCHOR_CREATED id=${anchor.hashCode()} total_count=${anchorManager.getActiveAnchors().size}")
-                Log.i(TAG, "PATHLUME_AR TRACKING_AFTER_ANCHOR state=$currentTracking")
-                true
-            } else {
-                Log.w(TAG, "PATHLUME_AR ANCHOR_CREATE_FAILED pos=($x, $y, $z)")
-                false
-            }
-        } catch (t: Throwable) {
-            Log.e(TAG, "PATHLUME_AR ANCHOR_CREATE_EXCEPTION pos=($x, $y, $z)", t)
-            false
-        }
+    /**
+     * Fixes the place where the phone is at this moment and returns the anchor's
+     * id and pose, or null without tracking. The pose is level: it only keeps the
+     * direction the phone faces.
+     */
+    fun addAnchorHere(isVisible: Boolean): Map<String, Any>? {
+        val session = sessionManager.arSession ?: return null
+        val camera = latestPoseData ?: return null
+        if (camera.trackingState != TrackingState.TRACKING.name) return null
+        val rotation = levelRotation(camera.rotationX, camera.rotationY, camera.rotationZ, camera.rotationW)
+        val pose = Pose(floatArrayOf(camera.positionX, camera.positionY, camera.positionZ), rotation)
+        val id = anchorManager.create(session, pose, isVisible) ?: return null
+        renderer.activeAnchors = anchorManager.visibleAnchors()
+        return poseMap(id, pose)
     }
+
+    fun removeAnchor(id: Int) {
+        anchorManager.remove(id)
+        renderer.activeAnchors = anchorManager.visibleAnchors()
+    }
+
+    /** The anchors as they were in the same frame as [latestPoseData]. */
+    @Volatile
+    var latestAnchors: List<Map<String, Any>> = emptyList()
+        private set
+
+    private fun poseMap(id: Int, pose: Pose): Map<String, Any> = mapOf(
+        "id" to id,
+        "position" to mapOf("x" to pose.tx(), "y" to pose.ty(), "z" to pose.tz()),
+        "rotation" to mapOf("x" to pose.qx(), "y" to pose.qy(), "z" to pose.qz(), "w" to pose.qw())
+    )
 
     fun resetSession() {
         anchorManager.clearAnchors()
+        latestAnchors = emptyList()
+        renderer.activeAnchors = emptyList()
     }
 
     fun getCurrentPose(): ARPoseData? {
@@ -177,8 +170,8 @@ class ARCoreManager(private val context: Context) {
         return latestPoseData?.trackingState ?: TrackingState.STOPPED.name
     }
 
-    fun setNavigationRoute(points: List<FloatArray>, destination: FloatArray?) {
-        renderer.setNavigationRoute(points, destination)
+    fun setNavigationRoute(points: List<FloatArray>, destination: FloatArray?, showAll: Boolean) {
+        renderer.setNavigationRoute(points, destination, showAll)
     }
 
     fun clearNavigationRoute() {
@@ -196,7 +189,7 @@ class ARCoreManager(private val context: Context) {
             "cameraConfigFps" to "${config?.fpsRange?.lower ?: 30}-${config?.fpsRange?.upper ?: 30}",
             "focusMode" to (focusMode ?: "AUTO"),
             "trackingState" to getTrackingState(),
-            "anchorCount" to anchorManager.getActiveAnchors().size
+            "anchorCount" to anchorManager.count()
         )
     }
 }

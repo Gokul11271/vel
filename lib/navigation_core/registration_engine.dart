@@ -271,15 +271,12 @@ class RegistrationEngine {
     // Connect to previous node with calculated spatial Euclidean distance
     if (_capturedNodes.isNotEmpty) {
       final prevNode = _capturedNodes.last;
-      final dist = position.distanceTo(prevNode.position);
-      final rawDist = double.parse(dist.toStringAsFixed(2));
-      final validDist = rawDist > 0.0 ? rawDist : 0.5;
       final edgeId = 'edge_${prevNode.nodeId}_${node.nodeId}';
       final edge = NavigationEdge(
         edgeId: edgeId,
         fromNodeId: prevNode.nodeId,
         toNodeId: node.nodeId,
-        distance: validDist,
+        distance: _edgeLength(prevNode, node),
       );
       _capturedEdges.add(edge);
     }
@@ -300,6 +297,44 @@ class RegistrationEngine {
 
     _notifyNodesChanged();
     return NodeAddResult(success: true, node: node);
+  }
+
+  /// Moves the nodes to where AR sees them now, in the order they were added.
+  /// Without this the map keeps the positions AR believed in while walking,
+  /// before it corrected them.
+  void moveNodes(List<ARPose?> poses) {
+    for (int i = 0; i < _capturedNodes.length && i < poses.length; i++) {
+      final pose = poses[i];
+      if (pose == null) continue;
+      _capturedNodes[i] = _capturedNodes[i].copyWith(position: pose.position, rotation: pose.rotation);
+    }
+    final byId = {for (final n in _capturedNodes) n.nodeId: n};
+    for (int i = 0; i < _capturedEdges.length; i++) {
+      final edge = _capturedEdges[i];
+      _capturedEdges[i] = NavigationEdge(
+        edgeId: edge.edgeId,
+        fromNodeId: edge.fromNodeId,
+        toNodeId: edge.toNodeId,
+        distance: _edgeLength(byId[edge.fromNodeId]!, byId[edge.toNodeId]!),
+        accessible: edge.accessible,
+      );
+    }
+    final origin = _origin;
+    if (origin != null && _capturedNodes.isNotEmpty) {
+      _origin = FloorOrigin(
+        originId: origin.originId,
+        floorId: origin.floorId,
+        position: _capturedNodes.first.position,
+        rotation: _capturedNodes.first.rotation,
+        qrCodePayload: origin.qrCodePayload,
+        createdAt: origin.createdAt,
+      );
+    }
+  }
+
+  static double _edgeLength(NavigationNode a, NavigationNode b) {
+    final distance = double.parse(a.position.distanceTo(b.position).toStringAsFixed(2));
+    return distance > 0.0 ? distance : 0.5;
   }
 
   /// Mark a turn at current position with manual force add or reuse current node

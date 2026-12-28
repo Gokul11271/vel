@@ -218,6 +218,10 @@ class _SimulatorPageState extends State<SimulatorPage> {
               ),
             ),
           ]),
+          TextButton(
+            onPressed: () => _sim.session?.correctTracking(),
+            child: const Text('Let AR correct its drift (as when it sees a place again)'),
+          ),
           for (final problem in _world.problems)
             Text('⚠ $problem', style: const TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
         ],
@@ -256,12 +260,9 @@ class _MapPainter extends CustomPainter {
     final c = sim.world.camera;
     final session = sim.session;
     if (session != null && session.trackingState == ARTrackingState.tracking) {
-      // Undo the session's own coordinates to show where its arrows really are.
-      final ar = session.arCamera;
-      final turn = c.heading - ar.heading;
       Offset place(Vector3D p) {
-        final dx = p.x - ar.x, dz = p.z - ar.z;
-        return at(c.x + dx * cos(turn) + dz * sin(turn), c.z - dx * sin(turn) + dz * cos(turn));
+        final seen = session.appearsAt(p);
+        return at(seen.x, seen.z);
       }
 
       if (session.route.length > 1) {

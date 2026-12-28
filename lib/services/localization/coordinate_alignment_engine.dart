@@ -61,6 +61,9 @@ class CoordinateAlignmentEngine {
     return _currentTransform!.transformARToFloor(arWorldPoint);
   }
 
+  /// The same alignment after AR corrected its coordinates.
+  void follow(CoordinateTransform transform) => _currentTransform = transform;
+
   void reset() {
     _currentTransform = null;
   }

@@ -264,9 +264,11 @@ class _CameraPainter extends CustomPainter {
     final view = _Projection(service.arCamera, size);
     const floorY = -VirtualWorld.phoneHeight;
 
-    final arrows = FloorArrow.visible(FloorArrow.along(service.route), view.camera.x, view.camera.z);
+    final arrows = FloorArrow.visible(FloorArrow.along(service.route), view.camera.x, view.camera.z,
+        showAll: service.showAll);
     // Farthest first, so that a nearer arrow covers the ones behind it.
-    for (final arrow in arrows.reversed) {
+    double distance(FloorArrow a) => pow(a.x - view.camera.x, 2) + pow(a.z - view.camera.z, 2) * 1.0;
+    for (final arrow in arrows.toList()..sort((a, b) => distance(b).compareTo(distance(a)))) {
       final base = arrow.outline(floorY + 0.03), top = arrow.outline(floorY + 0.07);
       for (int i = 0; i < base.length; i++) {
         final j = (i + 1) % base.length;

@@ -176,6 +176,8 @@ void main() {
     final long = FloorArrow.along(const [Vector3D(), Vector3D(z: 8), Vector3D(x: 9, z: 8)]);
     expect(FloorArrow.visible(long, 0, 0).last.x, inExclusiveRange(0.3, 2), reason: 'not through the wall');
     expect(FloorArrow.visible(long, 1.5, 8).last.x, greaterThan(7));
+    expect(FloorArrow.visible(long, 0, 6).first.z, lessThan(1), reason: 'the path behind the visitor stays');
+    expect(FloorArrow.visible(long, 0, 0, showAll: true).last.x, greaterThan(7), reason: 'mapping shows every node');
     expect(FloorArrow.visible(const [], 0, 0), isEmpty);
   });
 

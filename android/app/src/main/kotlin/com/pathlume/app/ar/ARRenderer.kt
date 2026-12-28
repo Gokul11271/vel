@@ -25,6 +25,11 @@ class ARRenderer {
     private val sessionLock = Any()
     private var session: Session? = null
     private val floorEstimator = FloorEstimator()
+
+    /** Until then the floor height is a guess and drawn objects seem to slide. */
+    @Volatile
+    var isFloorFound = false
+        private set
     private var textureId: Int = -1
     private var isTextureInitialized = false
 
@@ -98,6 +103,7 @@ class ARRenderer {
         synchronized(sessionLock) {
             session = arSession
             floorEstimator.reset()
+            isFloorFound = false
             // A new session knows nothing about the display yet.
             lastDisplayRotation = -1
         }
@@ -302,6 +308,7 @@ class ARRenderer {
             }
             .map { PlaneSample(it.centerPose.ty(), it.extentX * it.extentZ) }
         val floorY = floorEstimator.update(cameraPose.ty(), planes)
+        isFloorFound = floorEstimator.isDetected
 
         for (anchor in activeAnchors) {
             if (anchor.trackingState != TrackingState.TRACKING) continue
@@ -312,7 +319,7 @@ class ARRenderer {
         }
 
         val route = routeGeometry ?: return
-        for (arrow in RouteLayout.visible(route.arrows, cameraPose.tx(), cameraPose.tz())) {
+        for (arrow in RouteLayout.visible(route.arrows, cameraPose.tx(), cameraPose.tz(), route.showAll)) {
             Matrix.setIdentityM(modelMatrix, 0)
             Matrix.translateM(modelMatrix, 0, arrow.x, floorY + 0.03f, arrow.z)
             Matrix.rotateM(modelMatrix, 0, arrow.yawDegrees, 0f, 1f, 0f)
@@ -384,15 +391,16 @@ class ARRenderer {
 
     private class RouteGeometry(
         val arrows: List<FloorArrow>,
-        val destination: FloatArray?
+        val destination: FloatArray?,
+        val showAll: Boolean
     )
 
     @Volatile
     private var routeGeometry: RouteGeometry? = null
 
     /** Builds the geometry once here rather than on every frame. */
-    fun setNavigationRoute(points: List<FloatArray>, dest: FloatArray?) {
-        routeGeometry = RouteGeometry(RouteLayout.arrows(points), dest)
+    fun setNavigationRoute(points: List<FloatArray>, dest: FloatArray?, showAll: Boolean) {
+        routeGeometry = RouteGeometry(RouteLayout.arrows(points), dest, showAll)
     }
 
     fun clearNavigationRoute() {

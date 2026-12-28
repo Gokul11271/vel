@@ -26,6 +26,19 @@ data class ARPoseData(
     }
 }
 
+/**
+ * A level rotation (x, y, z, w) towards where the camera looks, ignoring pitch
+ * and roll. Same rule as Quaternion4D.headingRadians in the app. Looking straight
+ * down there is no direction, and none is needed then.
+ */
+fun levelRotation(x: Float, y: Float, z: Float, w: Float): FloatArray {
+    val backX = 2 * (x * z + w * y)
+    val backZ = 1 - 2 * (x * x + y * y)
+    if (backX * backX + backZ * backZ < 1e-4f) return floatArrayOf(0f, 0f, 0f, 1f)
+    val half = kotlin.math.atan2(backX, backZ) / 2
+    return floatArrayOf(0f, kotlin.math.sin(half), 0f, kotlin.math.cos(half))
+}
+
 class ARPoseManager {
     fun extractPose(pose: Pose?, trackingState: TrackingState, isMarkerPlaced: Boolean): ARPoseData {
         if (pose == null) {

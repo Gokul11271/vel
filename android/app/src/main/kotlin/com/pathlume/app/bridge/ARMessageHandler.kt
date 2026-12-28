@@ -17,7 +17,9 @@ class ARMessageHandler(private val arCoreManager: ARCoreManager) : EventChannel.
                 if (poseData != null) {
                     val eventMap = mapOf<String, Any>(
                         "trackingState" to poseData.trackingState,
-                        "pose" to poseData.toMap()
+                        "pose" to poseData.toMap(),
+                        "anchors" to arCoreManager.latestAnchors,
+                        "isFloorFound" to arCoreManager.renderer.isFloorFound
                     )
                     eventSink?.success(eventMap)
                 }

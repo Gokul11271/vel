@@ -54,13 +54,12 @@ class ARSessionManager(private val context: Context) {
             }
 
             val config = Config(session).apply {
-                focusMode = Config.FocusMode.AUTO
+                // The focus mode stays at ARCore's default: auto focus makes tracking worse.
                 updateMode = Config.UpdateMode.LATEST_CAMERA_IMAGE
                 lightEstimationMode = Config.LightEstimationMode.DISABLED
                 planeFindingMode = Config.PlaneFindingMode.HORIZONTAL
             }
             session.configure(config)
-            Log.i(TAG, "PATHLUME_AR CAMERA_FOCUS_CONFIGURED focusMode=AUTO")
             arSession = session
             session
         } catch (t: Throwable) {
@@ -76,14 +75,6 @@ class ARSessionManager(private val context: Context) {
             val session = arSession
             if (session != null) {
                 session.resume()
-                try {
-                    val config = session.config
-                    config.focusMode = Config.FocusMode.AUTO
-                    session.configure(config)
-                    Log.i(TAG, "PATHLUME_AR CAMERA_FOCUS_CONFIGURED_ON_RESUME focusMode=AUTO")
-                } catch (e: Exception) {
-                    Log.w(TAG, "PATHLUME_AR CAMERA_FOCUS_CONFIG_FAILED_ON_RESUME", e)
-                }
                 Log.i(TAG, "PATHLUME_AR CAMERA_SESSION_RESUMED")
             }
             true

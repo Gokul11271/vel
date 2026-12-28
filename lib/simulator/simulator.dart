@@ -97,13 +97,31 @@ class ArrowFollower {
   int _blockedSteps = 0;
   List<Vector3D>? _route;
 
+  /// The arrows may be drawn again while walking: go on from where we are.
+  static int _segmentNear(List<Vector3D> route, CameraPose me) {
+    var best = 0;
+    var bestDistance = double.infinity;
+    for (int i = 1; i < route.length; i++) {
+      final a = route[i - 1], b = route[i];
+      final dx = b.x - a.x, dz = b.z - a.z;
+      final length = dx * dx + dz * dz;
+      final t = length == 0 ? 0.0 : (((me.x - a.x) * dx + (me.z - a.z) * dz) / length).clamp(0.0, 1.0);
+      final d = sqrt(pow(a.x + dx * t - me.x, 2) + pow(a.z + dz * t - me.z, 2));
+      if (d < bestDistance - 1e-6) {
+        bestDistance = d;
+        best = i == 1 && t == 0 ? 0 : i;
+      }
+    }
+    return best;
+  }
+
   /// One step of [seconds]. Returns null while walking, or why it stopped.
   String? step(double seconds) {
     final session = simulator.session;
     if (session == null || session.route.length < 2) return 'There are no arrows to follow yet.';
     if (!identical(_route, session.route)) {
       _route = session.route;
-      _next = 0;
+      _next = _segmentNear(session.route, session.arCamera);
       _blockedSteps = 0;
     }
     final route = session.route;

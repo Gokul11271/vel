@@ -29,11 +29,56 @@ class VirtualARService implements ARService {
   Timer? _timer;
   int _ticks = 0;
 
-  CameraPose? _lastTrue;
+  CameraPose? _start, _lastTrue;
   double _x = 0, _z = 0, _headingOffset = 0;
 
-  List<Vector3D> anchors = [];
+  final Map<int, ({bool isVisible, CameraPose truth, ARPose pose})> _anchors = {};
+  int _nextAnchor = 1;
+
+  /// The markers the user can see.
+  List<Vector3D> get anchors => [for (final a in _anchors.values) if (a.isVisible) a.pose.position];
+
+  /// What ARCore does when it sees a place again: the drift is gone, and its
+  /// coordinates change. Anchors move along with the building, plain numbers do not.
+  void correctTracking() {
+    final start = _start;
+    if (start == null) return;
+    _follow();
+    CameraPose inAR(CameraPose p) {
+      final s = sin(-start.heading), c = cos(-start.heading);
+      final dx = p.x - start.x, dz = p.z - start.z;
+      return CameraPose(x: c * dx + s * dz, y: p.y - start.y, z: -s * dx + c * dz, heading: p.heading - start.heading);
+    }
+
+    final camera = inAR(world.camera);
+    _x = camera.x;
+    _z = camera.z;
+    _headingOffset = -start.heading;
+    _anchors.updateAll((_, a) => (isVisible: a.isVisible, truth: a.truth, pose: _poseOf(inAR(a.truth))));
+  }
+
+  static ARPose _poseOf(CameraPose p) => ARPose(
+        position: Vector3D(x: p.x, y: p.y, z: p.z),
+        rotation: Quaternion4D.fromHeading(p.heading),
+        trackingState: ARTrackingState.tracking,
+      );
+
+  /// Where something drawn at [p] appears in the building right now.
+  Vector3D appearsAt(Vector3D p) {
+    final ar = arCamera, c = world.camera;
+    final turn = c.heading - ar.heading;
+    final dx = p.x - ar.x, dz = p.z - ar.z;
+    return Vector3D(x: c.x + dx * cos(turn) + dz * sin(turn), z: c.z - dx * sin(turn) + dz * cos(turn));
+  }
+
+  PlacedAnchor _place(CameraPose truth, CameraPose ar, bool isVisible) {
+    final pose = _poseOf(ar);
+    _anchors[_nextAnchor] = (isVisible: isVisible, truth: truth, pose: pose);
+    return (id: _nextAnchor++, pose: pose);
+  }
+
   List<Vector3D> route = [];
+  bool showAll = false;
   Vector3D? destination;
 
   bool get isRunning => _timer != null;
@@ -91,7 +136,7 @@ class VirtualARService implements ARService {
       return false;
     }
     world.addListener(_follow);
-    _lastTrue = world.camera;
+    _start = _lastTrue = world.camera;
     _x = 0;
     _z = 0;
     _headingOffset = -world.camera.heading; // ARCore's -Z is where the phone first looked.
@@ -114,28 +159,37 @@ class VirtualARService implements ARService {
     _timer = null;
     world.removeListener(_follow);
     world.releaseCamera(this);
-    anchors = [];
+    _anchors.clear();
     route = [];
     destination = null;
     if (!_states.isClosed) _states.add(ARTrackingState.stopped);
   }
 
   @override
-  Future<bool> addNodeAnchor(double x, double y, double z) async {
+  Future<PlacedAnchor?> addAnchor({bool isVisible = true}) async =>
+      trackingState == ARTrackingState.tracking ? _place(world.camera, arCamera, isVisible) : null;
+
+  @override
+  Future<void> removeAnchor(int id) async => _anchors.remove(id);
+
+  @override
+  Map<int, ARPose> get anchorPoses => {for (final a in _anchors.entries) a.key: a.value.pose};
+
+  @override
+  bool get isFloorFound => true;
+
+  @override
+  Future<bool> placeTestMarker() async {
+    CameraPose ahead(CameraPose c) =>
+        CameraPose(x: c.x - sin(c.heading) * 0.5, y: c.y, z: c.z - cos(c.heading) * 0.5, heading: c.heading);
     if (!isRunning) return false;
-    anchors = [...anchors, Vector3D(x: x, y: y, z: z)];
+    _place(ahead(world.camera), ahead(arCamera), true);
     return true;
   }
 
   @override
-  Future<bool> placeTestMarker() {
-    final c = arCamera;
-    return addNodeAnchor(c.x - sin(c.heading) * 0.5, c.y, c.z - cos(c.heading) * 0.5);
-  }
-
-  @override
   Future<bool> clearNodeAnchors() async {
-    anchors = [];
+    _anchors.clear();
     return true;
   }
 
@@ -146,7 +200,8 @@ class VirtualARService implements ARService {
   }
 
   @override
-  Future<bool> updateNavigationRoute(List<Vector3D> routePoints, Vector3D destinationPoint) async {
+  Future<bool> updateNavigationRoute(List<Vector3D> routePoints, Vector3D destinationPoint, {bool showAll = false}) async {
+    this.showAll = showAll;
     route = List.of(routePoints);
     destination = destinationPoint;
     return true;

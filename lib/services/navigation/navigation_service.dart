@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:developer' as developer;
 import 'dart:math';
 import '../../models/ar_pose.dart';
-import '../../models/coordinate_transform.dart';
 import '../../models/destination.dart';
 import '../../models/localization_state.dart';
 import '../../models/navigation_graph.dart';
@@ -39,7 +38,10 @@ class NavigationService {
   TurnInstruction _currentInstruction = TurnInstruction.straight;
   double? _distanceToTurnMeters;
   double _distanceRemainingMeters = 0.0;
-  CoordinateTransform? _renderedTransform;
+
+  /// The alignment and positions the arrows on screen were drawn with.
+  int? _renderedAlignment;
+  List<Vector3D> _renderedPoints = [];
   int _arrivalCounter = 0;
 
   int _lastRecalculationTimestamp = 0;
@@ -151,6 +153,7 @@ class NavigationService {
   }
 
   void _handleLocalizationUpdate(NavigationSession locSession) {
+    _followCorrections();
     if (_navigationState != NavigationState.navigating &&
         _navigationState != NavigationState.offRoute &&
         _navigationState != NavigationState.relocalizing) {
@@ -165,9 +168,9 @@ class NavigationService {
         _log('ARCore tracking lost — transitioning to RELOCALIZING state');
         _navigationState = NavigationState.relocalizing;
       }
-      if (transform == null && _renderedTransform != null) {
+      if (transform == null && _renderedAlignment != null) {
         // The old alignment is gone, so the arrows on screen are wrong.
-        _renderedTransform = null;
+        _renderedAlignment = null;
         _arService.clearNavigationRoute();
       }
       _notifyUpdate();
@@ -178,9 +181,9 @@ class NavigationService {
     }
 
     final rawUserFloorPos = locSession.currentFloorPosition ?? const Vector3D();
-    if (!identical(transform, _renderedTransform)) {
+    if (_localizationService.alignmentId != _renderedAlignment) {
       // New alignment: the position jumped and the drawn route is out of date.
-      _renderedTransform = transform;
+      _renderedAlignment = _localizationService.alignmentId;
       _poseFilter.reset();
       _offRouteDetector.reset();
       _recalculateRoute(rawUserFloorPos, force: true);
@@ -274,7 +277,7 @@ class NavigationService {
     final transform = _localizationService.currentSession?.transform;
     final route = _activeRoute;
 
-    _renderedTransform = transform;
+    _renderedAlignment = transform == null ? null : _localizationService.alignmentId;
 
     if (transform == null || route == null || route.pathNodes.isEmpty) {
       await _arService.clearNavigationRoute();
@@ -283,10 +286,26 @@ class NavigationService {
 
     // Nodes were recorded at phone height. The native renderer ignores y and
     // draws on the floor it detects.
-    final arWorldPoints =
-        route.pathNodes.map((node) => transform.transformFloorToAR(node.position)).toList();
+    final points = _renderedPoints = _routeInAR(route);
+    await _arService.updateNavigationRoute(points, points.last);
+  }
 
-    await _arService.updateNavigationRoute(arWorldPoints, arWorldPoints.last);
+  List<Vector3D> _routeInAR(RoutePath route) =>
+      [for (final node in route.pathNodes) _localizationService.floorToAR(node.position)];
+
+  /// AR corrects its coordinates while the visitor walks. Draw the arrows again
+  /// where they belong, or they would slide over the floor.
+  void _followCorrections() {
+    final route = _activeRoute;
+    if (route == null || _renderedAlignment == null || _renderedAlignment != _localizationService.alignmentId) return;
+    final points = _routeInAR(route);
+    if (points.length != _renderedPoints.length) return;
+    for (int i = 0; i < points.length; i++) {
+      if (points[i].distanceTo(_renderedPoints[i]) > 0.01) {
+        _updateNativeARRendering();
+        return;
+      }
+    }
   }
 
   NavigationNode? _findNearestNode(Vector3D userPos, List<NavigationNode> nodes) {
@@ -313,7 +332,7 @@ class NavigationService {
     _distanceRemainingMeters = 0.0;
     _currentInstruction = TurnInstruction.straight;
     _distanceToTurnMeters = null;
-    _renderedTransform = null;
+    _renderedAlignment = null;
     _offRouteDetector.reset();
     _poseFilter.reset();
     _arService.clearNavigationRoute();

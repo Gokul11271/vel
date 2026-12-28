@@ -86,9 +86,14 @@ class FakePhone {
             hasSession = false;
             anchors = 0;
             routePoints = 0;
-          case 'addNodeAnchor':
-            if (!hasSession) return false;
+          case 'addAnchor':
+            if (!hasSession) return null;
             anchors++;
+            return {
+              'id': anchors,
+              'position': {'x': 0.0, 'y': 1.4, 'z': 0.0},
+              'rotation': {'x': 0.0, 'y': 0.0, 'z': 0.0, 'w': 1.0},
+            };
           case 'clearNodeAnchors' || 'resetARSession':
             anchors = 0;
           case 'updateNavigationRoute':
@@ -133,6 +138,15 @@ class FakePhone {
       'com.pathlume.app/ar_events',
       const StandardMethodCodec().encodeSuccessEnvelope({
         'trackingState': state,
+        'isFloorFound': true,
+        'anchors': [
+          for (int i = 1; i <= anchors; i++)
+            {
+              'id': i,
+              'position': {'x': 0.0, 'y': 1.4, 'z': 0.0},
+              'rotation': {'x': 0.0, 'y': 0.0, 'z': 0.0, 'w': 1.0},
+            },
+        ],
         'pose': {
           'position': {'x': 0.0, 'y': 1.4, 'z': 0.0},
           'rotation': {'x': 0.0, 'y': 0.0, 'z': 0.0, 'w': 1.0},

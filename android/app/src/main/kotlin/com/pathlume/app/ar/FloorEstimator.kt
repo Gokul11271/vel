@@ -9,7 +9,8 @@ class PlaneSample(val y: Float, val area: Float)
  * Estimates the height of the floor in ARCore world space.
  *
  * Tables and counters are horizontal planes too, so the lowest plane at a
- * plausible distance below the phone wins. Until ARCore finds one, the floor is
+ * plausible distance below the phone wins. Small ones do not count next to a
+ * large one: reflections in a shiny floor look like planes below it. Until ARCore finds one, the floor is
  * assumed to be [ASSUMED_PHONE_HEIGHT] below where the phone was first tracked.
  */
 class FloorEstimator {
@@ -18,6 +19,7 @@ class FloorEstimator {
         private const val MIN_DROP = 0.7f
         private const val MAX_DROP = 2.0f
         private const val MIN_AREA = 0.25f
+        private const val MIN_SHARE_OF_LARGEST = 0.2f
         private const val SMOOTHING = 0.2f
         private const val JUMP_THRESHOLD = 0.15f
         private const val FRAMES_BEFORE_JUMP = 15
@@ -30,9 +32,9 @@ class FloorEstimator {
     private var mismatchedFrames = 0
 
     fun update(cameraY: Float, planes: List<PlaneSample>): Float {
-        val candidate = planes
-            .filter { it.area >= MIN_AREA && cameraY - it.y in MIN_DROP..MAX_DROP }
-            .minOfOrNull { it.y }
+        val plausible = planes.filter { it.area >= MIN_AREA && cameraY - it.y in MIN_DROP..MAX_DROP }
+        val largest = plausible.maxOfOrNull { it.area } ?: 0f
+        val candidate = plausible.filter { it.area >= largest * MIN_SHARE_OF_LARGEST }.minOfOrNull { it.y }
         val current = floorY
 
         if (current == null || (!isDetected && candidate != null)) {

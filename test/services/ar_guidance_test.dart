@@ -64,7 +64,7 @@ class _FakeAR extends SimulatedARService {
   @override
   Future<bool> startARSession() async => canStart;
   @override
-  Future<bool> updateNavigationRoute(List<Vector3D> routePoints, Vector3D destinationPoint) async {
+  Future<bool> updateNavigationRoute(List<Vector3D> routePoints, Vector3D destinationPoint, {bool showAll = false}) async {
     route = routePoints;
     routeUpdates++;
     return true;

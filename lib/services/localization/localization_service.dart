@@ -13,6 +13,7 @@ import '../qr/qr_localization_provider.dart';
 import '../repositories/building_repository.dart';
 import 'coordinate_alignment_engine.dart';
 import 'drift_monitor.dart';
+import 'trail.dart';
 
 class LocalizationService {
   final ARService _arService;
@@ -20,6 +21,16 @@ class LocalizationService {
   final BuildingRepository _repository;
   final CoordinateAlignmentEngine _alignmentEngine = CoordinateAlignmentEngine();
   final DriftMonitor _driftMonitor = DriftMonitor();
+  final Trail _trail = Trail();
+  bool _isAnchoring = false;
+
+  /// Changes whenever the visitor lines up again, not when AR corrects itself.
+  int get alignmentId => _alignmentId;
+  int _alignmentId = 0;
+
+  /// Where a point of the map is in AR coordinates at this moment.
+  Vector3D floorToAR(Vector3D point) =>
+      _trail.near(point)?.transformFloorToAR(point) ?? _alignmentEngine.floorToARWorld(point);
 
   LocalizationState _state = LocalizationState.idle;
   LocalizationConfidence _confidence = LocalizationConfidence.unknown;
@@ -79,6 +90,8 @@ class LocalizationService {
     _latestPose = null;
     _currentSession = null;
     _alignmentEngine.reset();
+    _dropTrail();
+    _alignmentId++;
     _driftMonitor.reset();
 
     final floor = await _repository.getFloorById(buildingId, floorId);
@@ -183,6 +196,8 @@ class LocalizationService {
       return false;
     }
 
+    _dropTrail();
+    _alignmentId++;
     _updateState(LocalizationState.alignmentValidated);
     _driftMonitor.startMonitoring();
     _updateState(LocalizationState.localized);
@@ -203,10 +218,39 @@ class LocalizationService {
     }
     _latestPose = arPose;
     if (_isAligned) {
+      _followTrail(arPose);
       _publishPose(arPose);
     } else {
       _refreshCanAlign();
     }
+  }
+
+  void _followTrail(ARPose pose) {
+    _trail.update(_arService.anchorPoses);
+    final placement = _trail.nearAR(pose.position);
+    if (placement != null) _alignmentEngine.follow(placement);
+    if (_trail.needsAnchorAt(pose.position)) _extendTrail();
+  }
+
+  Future<void> _extendTrail() async {
+    if (_isAnchoring) return;
+    _isAnchoring = true;
+    final alignment = _alignmentId;
+    final anchor = await _arService.addAnchor(isVisible: false);
+    _isAnchoring = false;
+    if (anchor == null) return;
+    final transform = _alignmentEngine.currentTransform;
+    if (alignment != _alignmentId || transform == null) {
+      await _arService.removeAnchor(anchor.id);
+    } else {
+      _trail.add(anchor.id, anchor.pose, transform);
+    }
+  }
+
+  void _dropTrail() {
+    if (_trail.isEmpty) return;
+    _trail.clear();
+    _arService.clearNodeAnchors();
   }
 
   void _publishPose(ARPose arPose) {
@@ -269,6 +313,8 @@ class LocalizationService {
   /// running, so the camera is never handed over to another screen.
   Future<void> requestRelocalization() async {
     if (!_isAligned) return;
+    _dropTrail();
+    _alignmentId++;
     _driftMonitor.reset();
     _alignmentEngine.reset();
     _confidence = LocalizationConfidence.unknown;
@@ -279,6 +325,8 @@ class LocalizationService {
 
   void reset() {
     _generation++;
+    _alignmentId++;
+    _trail.clear();
     _poseSub?.cancel();
     _trackingSub?.cancel();
     _qrSub?.cancel();

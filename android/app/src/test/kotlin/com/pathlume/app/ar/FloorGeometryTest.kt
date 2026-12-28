@@ -68,6 +68,42 @@ class FloorGeometryTest {
     }
 
     @Test
+    fun arrowsBehindTheVisitorStay() {
+        val arrows = RouteLayout.arrows(listOf(p(0f, 0f), p(0f, 8f), p(9f, 8f)))
+        val halfway = RouteLayout.visible(arrows, 0f, 5f)
+        assertEquals("looking back shows the way walked", arrows.first().z, halfway.first().z, 0f)
+        val afterTurn = RouteLayout.visible(arrows, 6f, 8f)
+        assertTrue("not through the wall: ${afterTurn.first().z}", afterTurn.first().z > 6f)
+        assertTrue("mapping shows everything nearby", RouteLayout.visible(arrows, 3f, 8f, true).first().z < 1f)
+    }
+
+    @Test
+    fun smallReflectionsBelowTheFloorAreIgnored() {
+        val estimator = FloorEstimator()
+        repeat(40) { estimator.update(0f, listOf(floor, PlaneSample(-1.8f, 0.4f))) }
+        assertEquals(-1.4f, estimator.floorY!!, 1e-3f)
+    }
+
+    @Test
+    fun levelRotationKeepsOnlyTheDirection() {
+        fun product(a: DoubleArray, b: DoubleArray) = doubleArrayOf(
+            a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+            a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+            a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
+            a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]
+        )
+        fun about(axis: Int, degrees: Double) = DoubleArray(4).also {
+            it[axis] = Math.sin(Math.toRadians(degrees / 2)); it[3] = Math.cos(Math.toRadians(degrees / 2))
+        }
+        // A phone held upright reports its camera turned by 90 degrees.
+        for (roll in listOf(0.0, 90.0)) for (heading in listOf(-120.0, 0.0, 70.0)) {
+            val q = product(product(about(1, heading), about(0, -35.0)), about(2, roll))
+            val r = levelRotation(q[0].toFloat(), q[1].toFloat(), q[2].toFloat(), q[3].toFloat())
+            assertEquals(heading, Math.toDegrees(2 * Math.atan2(r[1].toDouble(), r[3].toDouble())), 1e-3)
+        }
+    }
+
+    @Test
     fun degenerateRoutesAreSafe() {
         assertTrue(RouteLayout.arrows(emptyList()).isEmpty())
         assertTrue(RouteLayout.arrows(listOf(p(1f, 1f), p(1f, 1f))).isEmpty())

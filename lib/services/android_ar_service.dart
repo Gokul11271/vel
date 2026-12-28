@@ -71,6 +71,8 @@ class AndroidARService implements ARService {
 
   Future<void> _close() async {
     _hasSession = false;
+    _anchorPoses = const {};
+    _isFloorFound = false;
     unawaited(_eventSubscription?.cancel());
     _eventSubscription = null;
     await _call('stopARSession');
@@ -78,6 +80,11 @@ class AndroidARService implements ARService {
 
   void _onEvent(dynamic event) {
     if (event is! Map || !_lease.isWantedBy(_camera)) return;
+    // Before the pose: whoever receives it needs the anchors of the same moment.
+    if (event['anchors'] case final List<Object?> anchors) {
+      _anchorPoses = {for (final json in anchors.cast<Map<Object?, Object?>>()) _anchor(json).id: _anchor(json).pose};
+    }
+    _isFloorFound = event['isFloorFound'] as bool? ?? true;
     if (event.containsKey('trackingState')) {
       _addState(ARTrackingStateX.fromString(event['trackingState'] as String?));
     }
@@ -109,18 +116,46 @@ class AndroidARService implements ARService {
   Future<bool> placeTestMarker() => _callOnSession('placeTestMarker');
 
   @override
-  Future<bool> addNodeAnchor(double x, double y, double z) =>
-      _callOnSession('addNodeAnchor', {'x': x, 'y': y, 'z': z});
+  Future<PlacedAnchor?> addAnchor({bool isVisible = true}) async {
+    if (!_hasSession || !_lease.isWantedBy(_camera)) return null;
+    try {
+      final result = await ARChannel.methodChannel.invokeMethod<Object?>('addAnchor', {'isVisible': isVisible});
+      return result is Map ? _anchor(result) : null;
+    } on PlatformException {
+      return null;
+    }
+  }
+
+  static PlacedAnchor _anchor(Map<Object?, Object?> json) => (
+        id: json['id']! as int,
+        pose: ARPose.fromJson({
+          'position': json['position'],
+          'rotation': json['rotation'],
+          'trackingState': ARTrackingState.tracking.displayName,
+        }),
+      );
+
+  @override
+  Future<void> removeAnchor(int id) => _callOnSession('removeAnchor', {'id': id});
+
+  Map<int, ARPose> _anchorPoses = const {};
+  @override
+  Map<int, ARPose> get anchorPoses => _anchorPoses;
+
+  bool _isFloorFound = false;
+  @override
+  bool get isFloorFound => _isFloorFound;
 
   @override
   Future<bool> clearNodeAnchors() => _callOnSession('clearNodeAnchors');
 
   @override
-  Future<bool> updateNavigationRoute(List<Vector3D> routePoints, Vector3D destinationPoint) {
+  Future<bool> updateNavigationRoute(List<Vector3D> routePoints, Vector3D destinationPoint, {bool showAll = false}) {
     Map<String, double> json(Vector3D p) => {'x': p.x, 'y': p.y, 'z': p.z};
     return _callOnSession('updateNavigationRoute', {
       'points': routePoints.map(json).toList(),
       'destination': json(destinationPoint),
+      'showAll': showAll,
     });
   }
 

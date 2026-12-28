@@ -82,12 +82,10 @@ class ARMethodChannel(
             "placeTestMarker" -> {
                 result.success(arCoreManager.placeTestMarker())
             }
-            "addNodeAnchor" -> {
-                val x = (call.argument<Number>("x"))?.toFloat() ?: 0f
-                val y = (call.argument<Number>("y"))?.toFloat() ?: 0f
-                val z = (call.argument<Number>("z"))?.toFloat() ?: 0f
-                android.util.Log.d("PATHLUME_ARChannel", "[PATHLUME][ADD_NODE] Native anchor request received for ($x, $y, $z)")
-                result.success(arCoreManager.addNodeAnchor(x, y, z))
+            "addAnchor" -> result.success(arCoreManager.addAnchorHere(call.argument<Boolean>("isVisible") ?: true))
+            "removeAnchor" -> {
+                call.argument<Int>("id")?.let(arCoreManager::removeAnchor)
+                result.success(true)
             }
             "clearNodeAnchors" -> {
                 arCoreManager.resetSession()
@@ -124,7 +122,7 @@ class ARMethodChannel(
                     )
                 } else null
 
-                arCoreManager.setNavigationRoute(floatPoints, destFloat)
+                arCoreManager.setNavigationRoute(floatPoints, destFloat, call.argument<Boolean>("showAll") ?: false)
                 result.success(true)
             }
             "clearNavigationRoute" -> {

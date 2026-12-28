@@ -42,3 +42,7 @@ Then replace the contents of `simulator_build` with those of `build/web`.
 During development, `flutter run -d chrome -t lib/main_simulator.dart` is quicker.
 
 Open problems are listed in [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
+
+## Check that nodes stay in place
+Set **Tracking drift** to 1.0, map a corridor, then press **Let AR correct its drift** below the slider. The markers and
+arrows must jump back onto the places where you marked them, together. Real accuracy still needs a phone.

@@ -82,6 +82,8 @@ class VirtualWorld extends ChangeNotifier {
     notifyListeners();
   }
 
+  CameraPose get cameraAtPoster => _atPoster;
+
   void standAtPoster() {
     _camera = _atPoster;
     notifyListeners();

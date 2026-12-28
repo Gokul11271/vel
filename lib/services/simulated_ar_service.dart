@@ -88,7 +88,16 @@ class SimulatedARService implements ARService {
   }
 
   @override
-  Future<bool> addNodeAnchor(double x, double y, double z) async => true;
+  Future<PlacedAnchor?> addAnchor({bool isVisible = true}) async => null;
+
+  @override
+  Future<void> removeAnchor(int id) async {}
+
+  @override
+  Map<int, ARPose> get anchorPoses => const {};
+
+  @override
+  bool get isFloorFound => true;
 
   @override
   Future<bool> clearNodeAnchors() async => true;
@@ -99,8 +108,9 @@ class SimulatedARService implements ARService {
   @override
   Future<bool> updateNavigationRoute(
     List<Vector3D> routePoints,
-    Vector3D destinationPoint,
-  ) async {
+    Vector3D destinationPoint, {
+    bool showAll = false,
+  }) async {
     _activeRoutePoints = List.from(routePoints);
     _routeStepIndex = 0;
     return true;
